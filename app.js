@@ -16,7 +16,9 @@ const state = {
     duration: 35,
     venue: 'arcade',
     focus: 'balanced',
-    sound: true
+    sound: true,
+    vibrate: true,
+    voice: true
   },
   plan: [],
   activeIndex: 0,
@@ -84,7 +86,59 @@ function beep(freq = 880, durationMs = 120, volume = 0.18, type = 'sine') {
 function playPhaseCompleteSound() {
   beep(880, 140, 0.22);
   setTimeout(() => beep(1174, 220, 0.22), 160);
+  triggerVibrate([120, 80, 180]);
 }
+
+// ==================== 震動、語音呼點與螢幕恆亮（PWA Native Feel） ====================
+function triggerVibrate(pattern = 50) {
+  if (!state.settings.vibrate) return;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // 忽略不支援震動之瀏覽器（如 iOS Safari）
+  }
+}
+
+function speakZone(text) {
+  if (!state.settings.voice) return;
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'zh-TW';
+    utter.rate = 1.25;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // 忽略不支援語音合成環境
+  }
+}
+
+let wakeLockSentinel = null;
+async function updateWakeLock() {
+  const shouldLock = state.timer.running || state.coach.running;
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (shouldLock && !wakeLockSentinel && document.visibilityState === 'visible') {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    } else if (!shouldLock && wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+    }
+  } catch {
+    // 省電模式或權限拒絕時靜默降級
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && (state.timer.running || state.coach.running)) {
+    updateWakeLock();
+  }
+});
 
 // ==================== 儲存與載入 ====================
 function loadStorage() {
@@ -487,17 +541,28 @@ function renderActiveDrill() {
 
 function renderTimerUI() {
   const isWork = state.timer.phase === 'work';
-  document.getElementById('btnModeWork').classList.toggle('active', isWork);
-  document.getElementById('btnModeRest').classList.toggle('active', !isWork);
-  document.getElementById('timerDisplay').textContent = formatSec(state.timer.remainingSec);
-  document.getElementById('timerStateLabel').textContent = state.timer.running
+  const modeWork = document.getElementById('btnModeWork');
+  const modeRest = document.getElementById('btnModeRest');
+  if (modeWork.classList.contains('active') !== isWork) modeWork.classList.toggle('active', isWork);
+  if (modeRest.classList.contains('active') === isWork) modeRest.classList.toggle('active', !isWork);
+
+  const displayEl = document.getElementById('timerDisplay');
+  const formatted = formatSec(state.timer.remainingSec);
+  if (displayEl.textContent !== formatted) displayEl.textContent = formatted;
+
+  const stateEl = document.getElementById('timerStateLabel');
+  const nextStateText = state.timer.running
     ? isWork
       ? '🔥 動作進行中'
       : '😮‍💨 組間休息中'
     : isWork
     ? '準備進行動作'
     : '準備組間休息';
-  document.getElementById('btnTimerToggle').textContent = state.timer.running ? '暫停' : '開始';
+  if (stateEl.textContent !== nextStateText) stateEl.textContent = nextStateText;
+
+  const toggleBtn = document.getElementById('btnTimerToggle');
+  const nextBtnText = state.timer.running ? '暫停' : '開始';
+  if (toggleBtn.textContent !== nextBtnText) toggleBtn.textContent = nextBtnText;
 }
 
 function startTimer() {
@@ -508,20 +573,25 @@ function startTimer() {
   ensureAudio();
   state.timer.running = true;
   beep(740, 100, 0.16);
+  triggerVibrate(45);
+  updateWakeLock();
   renderTimerUI();
 
   state.timer.intervalId = setInterval(() => {
     state.timer.remainingSec -= 1;
     if (state.timer.remainingSec > 0 && state.timer.remainingSec <= 3) {
       beep(660, 90, 0.15);
+      triggerVibrate(30);
     }
     if (state.timer.remainingSec <= 0) {
       state.timer.remainingSec = 0;
       stopTimer();
       playPhaseCompleteSound();
       handleTimerFinished();
+      return;
     }
-    renderTimerUI();
+    const displayEl = document.getElementById('timerDisplay');
+    displayEl.textContent = formatSec(state.timer.remainingSec);
   }, 1000);
 }
 
@@ -531,6 +601,7 @@ function stopTimer() {
     clearInterval(state.timer.intervalId);
     state.timer.intervalId = null;
   }
+  updateWakeLock();
   renderTimerUI();
 }
 
@@ -604,6 +675,8 @@ function triggerNextCoachZone() {
   });
   document.getElementById('coachCurrentCall').textContent = `⚡ ${picked.label}｜${picked.hint}`;
   beep(1046, 85, 0.15, 'triangle');
+  triggerVibrate(40);
+  speakZone(picked.label);
 }
 
 function toggleCoach() {
@@ -613,6 +686,8 @@ function toggleCoach() {
     state.coach.intervalId = null;
     state.coach.running = false;
     btn.textContent = '啟動燈號';
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    updateWakeLock();
     document.querySelectorAll('.court-zone').forEach((el) => el.classList.remove('lit'));
     document.getElementById('coachCurrentCall').textContent = '待機中：按「啟動燈號」開始隨機呼點';
   } else {
@@ -620,6 +695,7 @@ function toggleCoach() {
     const paceMs = Number(document.getElementById('selectCoachPace').value) || 2500;
     state.coach.running = true;
     btn.textContent = '停止燈號';
+    updateWakeLock();
     triggerNextCoachZone();
     state.coach.intervalId = setInterval(triggerNextCoachZone, paceMs);
   }
@@ -879,6 +955,8 @@ function init() {
   document.getElementById('selectVenue').value = state.settings.venue;
   document.getElementById('selectFocus').value = state.settings.focus;
   document.getElementById('chkSound').checked = state.settings.sound;
+  document.getElementById('chkVibrate').checked = state.settings.vibrate;
+  document.getElementById('chkVoice').checked = state.settings.voice;
 
   generatePlan();
   renderPlan();
@@ -907,6 +985,24 @@ function init() {
     state.settings.sound = e.target.checked;
     saveSettings();
   });
+  document.getElementById('chkVibrate').addEventListener('change', (e) => {
+    state.settings.vibrate = e.target.checked;
+    saveSettings();
+    if (e.target.checked) triggerVibrate(40);
+  });
+  document.getElementById('chkVoice').addEventListener('change', (e) => {
+    state.settings.voice = e.target.checked;
+    saveSettings();
+    if (e.target.checked) speakZone('語音呼點已開啟');
+  });
+
+  // 離線狀態橫幅偵測
+  const updateOfflineBanner = () => {
+    document.getElementById('offlineBanner').classList.toggle('hidden', navigator.onLine);
+  };
+  updateOfflineBanner();
+  window.addEventListener('online', updateOfflineBanner);
+  window.addEventListener('offline', updateOfflineBanner);
 
   // 底部導覽
   document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -1065,10 +1161,43 @@ function init() {
     reader.readAsText(file);
   });
 
-  // PWA Service Worker 註冊與安裝按鈕
+  // PWA Service Worker 註冊與新版更新提示條
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          const showUpdateBanner = (worker) => {
+            const banner = document.getElementById('updateBanner');
+            const applyBtn = document.getElementById('btnApplyUpdate');
+            banner.classList.remove('hidden');
+            applyBtn.onclick = () => {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+              banner.classList.add('hidden');
+            };
+          };
+
+          if (reg.waiting) {
+            showUpdateBanner(reg.waiting);
+          }
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateBanner(newWorker);
+              }
+            });
+          });
+        })
+        .catch(() => {});
+
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
     });
   }
 
