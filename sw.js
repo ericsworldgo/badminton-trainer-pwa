@@ -1,4 +1,4 @@
-const CACHE_NAME = 'badminton-trainer-v4';
+const CACHE_NAME = 'badminton-trainer-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -8,14 +8,17 @@ const ASSETS = [
   './data/drills.js',
   './data/videos.js',
   './manifest.webmanifest',
-  './icons/icon.svg'
+  './icons/icon.svg',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
   );
-  self.skipWaiting();
+  // 不強制立刻 skipWaiting，交由前端提示條讓使用者安全更新
 });
 
 self.addEventListener('activate', (event) => {
@@ -27,6 +30,12 @@ self.addEventListener('activate', (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -44,7 +53,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached || (event.request.mode === 'navigate' ? caches.match('./index.html') : undefined));
       return cached || networkFetch;
     })
   );
