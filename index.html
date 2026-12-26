@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1220" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>羽球非球場訓練｜3–10 級空拍與步伐 PWA</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部列 -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="羽球訓練圖示" class="brand-icon" />
+        <div>
+          <h1>羽球空拍訓練</h1>
+          <p class="subtitle">右手持拍｜非球場 3–10 級課表</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnInstallPwa" class="chip-btn hidden" type="button">安裝 App</button>
+        <button id="btnOpenLevelGuide" class="chip-btn" type="button">分級表</button>
+      </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="main-content">
+      <!-- 分頁 1：今日課表 -->
+      <section id="tab-plan" class="tab-panel active">
+        <div class="card config-card">
+          <div class="config-grid">
+            <label class="field">
+              <span>羽協分級（3–10 級）</span>
+              <select id="selectLevel"></select>
+            </label>
+            <label class="field">
+              <span>今日可用時間</span>
+              <select id="selectDuration">
+                <option value="15">15 分鐘｜快閃維持</option>
+                <option value="25">25 分鐘｜標準訓練</option>
+                <option value="35" selected>35 分鐘｜進階強化</option>
+                <option value="45">45 分鐘｜完整課表</option>
+                <option value="60">60 分鐘｜高量魔鬼</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>訓練場地</span>
+              <select id="selectVenue">
+                <option value="arcade" selected>門口騎樓（限高／狹長）</option>
+                <option value="gym">健身房空地（全範圍）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>今日重心</span>
+              <select id="selectFocus">
+                <option value="balanced" selected>綜合平衡（步伐＋揮拍）</option>
+                <option value="footwork">步伐啟動專攻</option>
+                <option value="swing">揮拍發力專攻</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="levelBanner" class="level-banner"></div>
+
+          <div class="plan-summary-bar">
+            <div class="summary-metrics">
+              <span><strong id="planDrillCount">0</strong> 個項目</span>
+              <span>預估 <strong id="planEstMin">0</strong> 分鐘</span>
+              <span>共 <strong id="planTotalSets">0</strong> 組</span>
+            </div>
+            <button id="btnStartSession" class="primary-btn" type="button">開始今日課表</button>
+          </div>
+        </div>
+
+        <div id="planList" class="drill-list"></div>
+      </section>
+
+      <!-- 分頁 2：訓練計時與組數統計 -->
+      <section id="tab-timer" class="tab-panel">
+        <div id="activeDrillHeader" class="card active-header">
+          <div class="active-header-top">
+            <span id="activeDrillCategory" class="badge">尚未選擇</span>
+            <span id="activeDrillProgress" class="muted">第 1 / 1 項</span>
+          </div>
+          <h2 id="activeDrillName">請從「今日課表」選擇一個訓練項目</h2>
+          <p id="activeDrillPrescription" class="prescription-text"></p>
+          <div class="active-nav-row">
+            <button id="btnPrevDrill" class="ghost-btn" type="button">← 上一項</button>
+            <button id="btnNextDrill" class="ghost-btn" type="button">下一項 →</button>
+          </div>
+        </div>
+
+        <!-- 組數統計器 -->
+        <div class="card counter-card">
+          <div class="section-row">
+            <h3>組數統計器</h3>
+            <label class="toggle-inline">
+              <input type="checkbox" id="chkSound" checked />
+              <span>提示音</span>
+            </label>
+          </div>
+          <div class="set-counter-display">
+            <button id="btnSetMinus" class="round-btn" type="button" aria-label="減少一組">−</button>
+            <div class="set-numbers">
+              <span id="currentSetNum" class="big-num">0</span>
+              <span class="slash">/</span>
+              <span id="targetSetNum" class="target-num">3</span>
+              <span class="unit">組</span>
+            </div>
+            <button id="btnSetPlus" class="round-btn accent" type="button" aria-label="完成一組">＋</button>
+          </div>
+          <div id="setDots" class="set-dots"></div>
+          <div class="counter-actions">
+            <button id="btnCompleteSetAndRest" class="primary-btn full-width" type="button">完成本組並開始休息倒數</button>
+          </div>
+        </div>
+
+        <!-- 倒數計時器 -->
+        <div class="card timer-card">
+          <div class="timer-mode-tabs">
+            <button id="btnModeWork" class="mode-tab active" type="button">動作計時</button>
+            <button id="btnModeRest" class="mode-tab" type="button">組間休息</button>
+          </div>
+          <div class="timer-display-wrap">
+            <div id="timerStateLabel" class="timer-state">準備開始</div>
+            <div id="timerDisplay" class="timer-display">00:45</div>
+          </div>
+          <div class="timer-controls">
+            <button id="btnTimerToggle" class="primary-btn" type="button">開始</button>
+            <button id="btnTimerReset" class="ghost-btn" type="button">重設</button>
+            <button id="btnTimerAdd15" class="ghost-btn" type="button">+15 秒</button>
+            <button id="btnSkipPhase" class="ghost-btn" type="button">切換階段</button>
+          </div>
+        </div>
+
+        <!-- 隨機 6 點方向燈（反應步伐專用） -->
+        <div class="card coach-card">
+          <div class="section-row">
+            <div>
+              <h3>隨機 6 點方向反應燈</h3>
+              <p class="muted small">適合米字步與多拍假想對抗（右手持拍視角）</p>
+            </div>
+            <div class="coach-controls-inline">
+              <select id="selectCoachPace" aria-label="指令間隔">
+                <option value="3200">3.2 秒（初階）</option>
+                <option value="2500" selected>2.5 秒（6–7 級）</option>
+                <option value="2000">2.0 秒（8–9 級）</option>
+                <option value="1600">1.6 秒（10 級）</option>
+              </select>
+              <button id="btnCoachToggle" class="chip-btn accent-outline" type="button">啟動燈號</button>
+            </div>
+          </div>
+          <div class="court-grid" id="courtGrid">
+            <div class="court-zone" data-zone="FL"><span>左前網</span><small>反手挑／放</small></div>
+            <div class="court-zone" data-zone="FR"><span>右前網</span><small>正手撲／挑</small></div>
+            <div class="court-zone" data-zone="ML"><span>左中場</span><small>反手平抽防</small></div>
+            <div class="court-zone" data-zone="MR"><span>右中場</span><small>正手平抽防</small></div>
+            <div class="court-zone" data-zone="BL"><span>左後場</span><small>頭頂／反拍</small></div>
+            <div class="court-zone" data-zone="BR"><span>右後場</span><small>正手殺／高</small></div>
+          </div>
+          <div id="coachCurrentCall" class="coach-call">待機中：按「啟動燈號」開始隨機呼點</div>
+        </div>
+
+        <!-- 動作要領與結算 -->
+        <div class="card active-guide-card">
+          <h3>本項動作要領</h3>
+          <ol id="activeDrillSteps" class="steps-list"></ol>
+          <div id="activeDrillVenueTip" class="tip-box"></div>
+          <div id="activeDrillVideos" class="linked-videos"></div>
+        </div>
+
+        <div class="card finish-card">
+          <h3>完成今日訓練？</h3>
+          <label class="field">
+            <span>今日心得／備註（選填）</span>
+            <input id="inputSessionNote" type="text" placeholder="例如：騎樓地稍滑、反拍外旋手感不錯" />
+          </label>
+          <button id="btnSaveWorkoutLog" class="primary-btn full-width" type="button">儲存到訓練紀錄</button>
+        </div>
+      </section>
+
+      <!-- 分頁 3：我的影片庫 -->
+      <section id="tab-videos" class="tab-panel">
+        <div class="card">
+          <div class="section-row">
+            <div>
+              <h2>專屬羽球訓練影片庫</h2>
+              <p class="muted small">收錄 28 支資源（你提供的 11 支 IG/FB Reels ＋ 16 組中文羽球教學 ＋ 1 支經典內旋慢動作預覽），以中文教學為主。</p>
+            </div>
+            <button id="btnAddVideo" class="primary-btn small-btn" type="button">＋ 新增影片</button>
+          </div>
+          <div class="filter-row" id="videoFilterRow">
+            <button class="filter-chip active" data-cat="全部" type="button">全部</button>
+            <button class="filter-chip" data-cat="熱身" type="button">熱身</button>
+            <button class="filter-chip" data-cat="啟動步" type="button">啟動步</button>
+            <button class="filter-chip" data-cat="步伐" type="button">步伐</button>
+            <button class="filter-chip" data-cat="揮拍" type="button">揮拍</button>
+            <button class="filter-chip" data-cat="發力" type="button">發力</button>
+            <button class="filter-chip" data-cat="反拍" type="button">反拍</button>
+            <button class="filter-chip" data-cat="連貫" type="button">連貫</button>
+            <button class="filter-chip" data-cat="體能" type="button">體能</button>
+          </div>
+        </div>
+        <div id="videoList" class="video-list"></div>
+      </section>
+
+      <!-- 分頁 4：訓練紀錄 -->
+      <section id="tab-history" class="tab-panel">
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">累計訓練</span>
+            <strong id="statTotalSessions">0</strong>
+            <small>次</small>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">總訓練時長</span>
+            <strong id="statTotalMinutes">0</strong>
+            <small>分鐘</small>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">連續天數</span>
+            <strong id="statStreak">0</strong>
+            <small>天</small>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">累計完成組數</span>
+            <strong id="statTotalSets">0</strong>
+            <small>組</small>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-row">
+            <h2>歷史訓練紀錄</h2>
+            <div class="inline-actions">
+              <button id="btnExportData" class="chip-btn" type="button">匯出備份</button>
+              <label class="chip-btn file-btn">
+                匯入備份
+                <input id="inputImportData" type="file" accept="application/json" hidden />
+              </label>
+            </div>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部導覽列 -->
+    <nav class="bottom-nav" aria-label="主要導覽">
+      <button class="nav-btn active" data-tab="plan" type="button">
+        <span class="nav-icon">📋</span>
+        <span>今日課表</span>
+      </button>
+      <button class="nav-btn" data-tab="timer" type="button">
+        <span class="nav-icon">⏱️</span>
+        <span>計時統計</span>
+      </button>
+      <button class="nav-btn" data-tab="videos" type="button">
+        <span class="nav-icon">🎬</span>
+        <span>影片庫</span>
+      </button>
+      <button class="nav-btn" data-tab="history" type="button">
+        <span class="nav-icon">📈</span>
+        <span>訓練紀錄</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal：編輯／新增影片 -->
+  <dialog id="videoModal" class="modal">
+    <form method="dialog" id="videoForm" class="modal-body">
+      <div class="section-row">
+        <h3 id="videoModalTitle">編輯影片資訊</h3>
+        <button id="btnCloseVideoModal" class="icon-close" type="button">✕</button>
+      </div>
+      <input type="hidden" id="editVideoId" />
+      <label class="field">
+        <span>影片網址（IG / FB / YouTube）</span>
+        <input type="url" id="editVideoUrl" required placeholder="https://www.instagram.com/reel/..." />
+      </label>
+      <label class="field">
+        <span>自訂標題（方便記憶這是哪個動作）</span>
+        <input type="text" id="editVideoTitle" required placeholder="例如：馬來步後退轉體教學" />
+      </label>
+      <div class="two-col">
+        <label class="field">
+          <span>分類</span>
+          <select id="editVideoCategory">
+            <option value="熱身">熱身</option>
+            <option value="啟動步">啟動步</option>
+            <option value="步伐">步伐</option>
+            <option value="揮拍">揮拍</option>
+            <option value="發力">發力</option>
+            <option value="反拍">反拍</option>
+            <option value="連貫">連貫</option>
+            <option value="體能">體能</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>關聯課表動作</span>
+          <select id="editVideoDrill"></select>
+        </label>
+      </div>
+      <label class="field">
+        <span>重點筆記</span>
+        <textarea id="editVideoNotes" rows="3" placeholder="記錄這支影片最值得注意的細節..."></textarea>
+      </label>
+      <div class="modal-actions">
+        <button id="btnDeleteVideo" class="danger-btn hidden" type="button">刪除</button>
+        <button id="btnSaveVideo" class="primary-btn" type="submit">儲存影片</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal：台灣羽協 3–10 級分級參考 -->
+  <dialog id="levelGuideModal" class="modal">
+    <div class="modal-body">
+      <div class="section-row">
+        <h3>台灣羽球推廣協會 3–10 級對照表</h3>
+        <button id="btnCloseLevelModal" class="icon-close" type="button">✕</button>
+      </div>
+      <div id="levelGuideContent" class="level-guide-list"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
