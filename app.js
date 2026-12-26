@@ -1,46 +1,28 @@
 import { LEVELS, getLevelInfo } from './data/levels.js';
 import { DRILLS } from './data/drills.js';
-import { DEFAULT_VIDEOS, DEFAULT_VIDEOS_VERSION } from './data/videos.js';
+import {
+  state,
+  loadStorage,
+  saveSettings,
+  saveSession,
+  resetSessionProgress,
+  saveVideos,
+  saveLogs,
+  getTodayKey,
+  computeStreak
+} from './js/store.js';
+import { buildPlan } from './js/planner.js';
+import {
+  ensureAudio,
+  beep,
+  triggerVibrate,
+  playPhaseCompleteSound,
+  speakZone,
+  cancelSpeech,
+  updateWakeLock
+} from './js/feedback.js';
 
-const STORAGE_KEYS = {
-  SETTINGS: 'bmt_settings_v1',
-  VIDEOS: 'bmt_videos_v1',
-  VIDEOS_VER: 'bmt_videos_ver',
-  LOGS: 'bmt_logs_v1'
-};
-
-// 應用程式狀態
-const state = {
-  settings: {
-    level: 6,
-    duration: 35,
-    venue: 'arcade',
-    focus: 'balanced',
-    sound: true,
-    vibrate: true,
-    voice: true
-  },
-  plan: [],
-  activeIndex: 0,
-  completedSets: {}, // { drillId: number }
-  videos: [],
-  videoFilter: '全部',
-  logs: [],
-  // 計時器狀態
-  timer: {
-    phase: 'work', // 'work' | 'rest'
-    remainingSec: 45,
-    running: false,
-    intervalId: null
-  },
-  // 隨機 6 點方向燈
-  coach: {
-    running: false,
-    intervalId: null,
-    lastZone: null
-  },
-  deferredPrompt: null
-};
+const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // r=96 -> 603.1858
 
 const COURT_ZONES = [
   { id: 'FL', label: '左前網', hint: '右腳跨步・反手挑／放' },
@@ -51,156 +33,13 @@ const COURT_ZONES = [
   { id: 'BR', label: '右後場', hint: '側身並步・正手殺／高' }
 ];
 
-// ==================== Web Audio API 提示音 ====================
-let audioCtx = null;
-function ensureAudio() {
-  if (!audioCtx) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx) audioCtx = new Ctx();
-  }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
-}
-
-function beep(freq = 880, durationMs = 120, volume = 0.18, type = 'sine') {
-  if (!state.settings.sound) return;
-  try {
-    ensureAudio();
-    if (!audioCtx) return;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationMs / 1000);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + durationMs / 1000);
-  } catch {
-    // 忽略瀏覽器音訊限制錯誤
-  }
-}
-
-function playPhaseCompleteSound() {
-  beep(880, 140, 0.22);
-  setTimeout(() => beep(1174, 220, 0.22), 160);
-  triggerVibrate([120, 80, 180]);
-}
-
-// ==================== 震動、語音呼點與螢幕恆亮（PWA Native Feel） ====================
-function triggerVibrate(pattern = 50) {
-  if (!state.settings.vibrate) return;
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(pattern);
-    }
-  } catch {
-    // 忽略不支援震動之瀏覽器（如 iOS Safari）
-  }
-}
-
-function speakZone(text) {
-  if (!state.settings.voice) return;
-  try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'zh-TW';
-    utter.rate = 1.25;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // 忽略不支援語音合成環境
-  }
-}
-
-let wakeLockSentinel = null;
-async function updateWakeLock() {
-  const shouldLock = state.timer.running || state.coach.running;
-  if (!('wakeLock' in navigator)) return;
-  try {
-    if (shouldLock && !wakeLockSentinel && document.visibilityState === 'visible') {
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockSentinel = null;
-      });
-    } else if (!shouldLock && wakeLockSentinel) {
-      await wakeLockSentinel.release();
-      wakeLockSentinel = null;
-    }
-  } catch {
-    // 省電模式或權限拒絕時靜默降級
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && (state.timer.running || state.coach.running)) {
-    updateWakeLock();
-  }
-});
-
-// ==================== 儲存與載入 ====================
-function loadStorage() {
-  try {
-    const savedSettings = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS));
-    if (savedSettings) state.settings = { ...state.settings, ...savedSettings };
-  } catch { /* ignore */ }
-
-  try {
-    const savedVideos = JSON.parse(localStorage.getItem(STORAGE_KEYS.VIDEOS));
-    const savedVer = Number(localStorage.getItem(STORAGE_KEYS.VIDEOS_VER) || 1);
-    if (Array.isArray(savedVideos) && savedVideos.length) {
-      if (savedVer < DEFAULT_VIDEOS_VERSION) {
-        // 升級到中文為主版本：保留使用者的 11 支 Reels 與自行新增的影片，替換舊版預設英文清單
-        const oldAutoIds = /^vid-(yt|cur)-/;
-        const userKept = savedVideos.filter((v) => !oldAutoIds.test(v.id));
-        const keptIds = new Set(userKept.map((v) => v.id));
-        const merged = [...userKept, ...DEFAULT_VIDEOS.filter((v) => !keptIds.has(v.id))];
-        state.videos = merged;
-        saveVideos();
-      } else {
-        const existingIds = new Set(savedVideos.map((v) => v.id));
-        const newDefaults = DEFAULT_VIDEOS.filter((v) => !existingIds.has(v.id));
-        state.videos = newDefaults.length ? [...savedVideos, ...newDefaults] : savedVideos;
-        if (newDefaults.length) saveVideos();
-      }
-    } else {
-      state.videos = structuredClone(DEFAULT_VIDEOS);
-      localStorage.setItem(STORAGE_KEYS.VIDEOS_VER, String(DEFAULT_VIDEOS_VERSION));
-    }
-  } catch {
-    state.videos = structuredClone(DEFAULT_VIDEOS);
-  }
-
-  try {
-    const savedLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.LOGS));
-    state.logs = Array.isArray(savedLogs) ? savedLogs : [];
-  } catch {
-    state.logs = [];
-  }
-}
-
-function saveSettings() {
-  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
-}
-
-function saveVideos() {
-  localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(state.videos));
-  localStorage.setItem(STORAGE_KEYS.VIDEOS_VER, String(DEFAULT_VIDEOS_VERSION));
-}
-
-function saveLogs() {
-  localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(state.logs));
-}
-
-// ==================== 工具函式 ====================
+// ==================== 通用工具 ====================
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2500);
 }
 
 function formatSec(sec) {
@@ -208,26 +47,6 @@ function formatSec(sec) {
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
   return `${mm}:${ss}`;
-}
-
-function roundTo5(n) {
-  return Math.max(15, Math.round(n / 5) * 5);
-}
-
-function parseVideoMeta(url) {
-  const igMatch = url.match(/instagram\.com\/(?:reel|p)\/([A-Za-z0-9_-]+)/i);
-  if (igMatch) {
-    return { platform: 'Instagram', shortcode: igMatch[1] };
-  }
-  const fbMatch = url.match(/facebook\.com\/reel\/([0-9]+)/i);
-  if (fbMatch) {
-    return { platform: 'Facebook', shortcode: fbMatch[1] };
-  }
-  const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/))([A-Za-z0-9_-]+)/i);
-  if (ytMatch) {
-    return { platform: 'YouTube', shortcode: ytMatch[1] };
-  }
-  return { platform: '連結', shortcode: '' };
 }
 
 function escapeHtml(str = '') {
@@ -238,194 +57,146 @@ function escapeHtml(str = '') {
     .replaceAll('"', '&quot;');
 }
 
-// ==================== 動態課表生成器（3–10 級 × 時間 × 場地 × 重心） ====================
-function scaleDrillForLevel(drill, levelInfo, duration) {
-  const mult = levelInfo.intensityMultiplier;
-  let sets = drill.baseSets;
-  let value = drill.baseValue;
-  let rest = drill.baseRest;
-
-  if (drill.category === 'warmup') {
-    sets = duration <= 15 ? 1 : 2;
-    value = duration <= 15 ? 60 : 60;
-    rest = 15;
-  } else if (drill.category === 'cooldown') {
-    sets = 1;
-    value = duration >= 45 ? 240 : 180;
-    rest = 0;
-  } else {
-    // 依程度與時間微調組數
-    if (duration >= 60) sets += 1;
-    if (duration <= 15 && sets > 2) sets -= 1;
-    if (levelInfo.level >= 9 && sets < 5) sets += 1;
-
-    if (drill.mode === 'timer') {
-      value = roundTo5(drill.baseValue * (0.85 + (mult - 0.75) * 0.45));
-    } else {
-      value = Math.max(8, Math.round((drill.baseValue * mult) / 2) * 2);
-    }
-    rest = Math.max(20, roundTo5(drill.baseRest + levelInfo.restBonusSec));
-  }
-
-  // 估算單項耗時（分鐘）
-  const perSetSec = drill.mode === 'timer' ? value : value * 3.2;
-  const totalSec = sets * perSetSec + Math.max(0, sets - 1) * rest + 25;
-  const estMin = Math.max(2, Math.round(totalSec / 60));
-
-  return {
-    ...drill,
-    sets,
-    value,
-    rest,
-    estMin,
-    prescriptionText:
-      drill.mode === 'timer'
-        ? `${sets} 組 × ${value} 秒${rest > 0 ? `｜休息 ${rest} 秒` : ''}`
-        : `${sets} 組 × ${value} 次${rest > 0 ? `｜休息 ${rest} 秒` : ''}`
-  };
+function parseVideoMeta(url) {
+  const igMatch = url.match(/instagram\.com\/(?:reel|p)\/([A-Za-z0-9_-]+)/i);
+  if (igMatch) return { platform: 'Instagram', shortcode: igMatch[1] };
+  const fbMatch = url.match(/facebook\.com\/reel\/([0-9]+)/i);
+  if (fbMatch) return { platform: 'Facebook', shortcode: fbMatch[1] };
+  const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/))([A-Za-z0-9_-]+)/i);
+  if (ytMatch) return { platform: 'YouTube', shortcode: ytMatch[1] };
+  return { platform: '連結', shortcode: '' };
 }
 
-function generatePlan() {
-  const { level, duration, focus } = state.settings;
-  const levelInfo = getLevelInfo(level);
-
-  const eligible = DRILLS.filter((d) => level >= d.minLevel && level <= d.maxLevel);
-  const byId = (id) => DRILLS.find((d) => d.id === id);
-
-  const pickByCategory = (cat) =>
-    eligible
-      .filter((d) => d.category === cat)
-      // 優先挑選更貼近目前等級的進階動作
-      .sort((a, b) => b.minLevel - a.minLevel);
-
-  const selected = [];
-  const addUnique = (drill) => {
-    if (drill && !selected.some((x) => x.id === drill.id)) {
-      selected.push(drill);
-    }
-  };
-
-  // 1. 必選熱身與啟動步
-  addUnique(byId('warmup-dynamic'));
-  addUnique(byId('split-step-rhythm'));
-
-  const footworkPool = pickByCategory('footwork').filter((d) => d.id !== 'split-step-rhythm');
-  const swingPool = pickByCategory('swing');
-  const comboPool = pickByCategory('combo');
-  const condPool = pickByCategory('conditioning');
-
-  // 2. 依時間與重心決定主課表
-  if (duration <= 15) {
-    if (focus === 'footwork') {
-      addUnique(footworkPool[0]);
-    } else if (focus === 'swing') {
-      addUnique(swingPool[0]);
-    } else {
-      addUnique(footworkPool[0]);
-      addUnique(swingPool[0]);
-    }
-  } else if (duration <= 25) {
-    if (focus === 'footwork') {
-      addUnique(footworkPool[0]);
-      addUnique(footworkPool[1]);
-      addUnique(swingPool[0]);
-    } else if (focus === 'swing') {
-      addUnique(swingPool[0]);
-      addUnique(swingPool[1]);
-      addUnique(footworkPool[0]);
-    } else {
-      addUnique(footworkPool[0]);
-      addUnique(swingPool[0]);
-      if (comboPool[0]) addUnique(comboPool[0]);
-      else addUnique(swingPool[1]);
-    }
-    addUnique(byId('cooldown-stretch'));
-  } else if (duration <= 35) {
-    if (focus === 'footwork') {
-      addUnique(footworkPool[0]);
-      addUnique(footworkPool[1]);
-      addUnique(swingPool[0]);
-      addUnique(comboPool[0] || footworkPool[2]);
-    } else if (focus === 'swing') {
-      addUnique(swingPool[0]);
-      addUnique(swingPool[1]);
-      addUnique(swingPool[2] || footworkPool[0]);
-      addUnique(comboPool[0] || footworkPool[0]);
-    } else {
-      addUnique(footworkPool[0]);
-      addUnique(swingPool[0]);
-      addUnique(swingPool[1]);
-      addUnique(comboPool[0] || footworkPool[1]);
-    }
-    addUnique(byId('cooldown-stretch'));
-  } else if (duration <= 45) {
-    if (focus === 'footwork') {
-      footworkPool.slice(0, 3).forEach(addUnique);
-      addUnique(swingPool[0]);
-      addUnique(comboPool[0]);
-      addUnique(condPool[0]);
-    } else if (focus === 'swing') {
-      swingPool.slice(0, 3).forEach(addUnique);
-      addUnique(footworkPool[0]);
-      addUnique(comboPool[0]);
-    } else {
-      addUnique(footworkPool[0]);
-      addUnique(footworkPool[1]);
-      addUnique(swingPool[0]);
-      addUnique(swingPool[1]);
-      addUnique(comboPool[0]);
-      if (level >= 7 && comboPool[1]) addUnique(comboPool[1]);
-    }
-    addUnique(byId('cooldown-stretch'));
-  } else {
-    // 60 分鐘高量課表
-    footworkPool.slice(0, 3).forEach(addUnique);
-    swingPool.slice(0, 3).forEach(addUnique);
-    comboPool.slice(0, 2).forEach(addUnique);
-    addUnique(condPool[0]);
-    addUnique(byId('cooldown-stretch'));
+// 兩段式防誤觸確認器（3.2 秒內點第二次才執行）
+function handleTwoStepConfirm(btn, confirmText, actionFn) {
+  if (btn.dataset.armed === '1') {
+    clearTimeout(Number(btn.dataset.armTimer));
+    btn.dataset.armed = '0';
+    btn.classList.remove('confirm-warn');
+    if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+    actionFn();
+    return;
   }
+  btn.dataset.origText = btn.textContent;
+  btn.dataset.armed = '1';
+  btn.textContent = confirmText;
+  btn.classList.add('confirm-warn');
+  triggerVibrate(35);
+  const tid = setTimeout(() => {
+    btn.dataset.armed = '0';
+    btn.classList.remove('confirm-warn');
+    if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+  }, 3200);
+  btn.dataset.armTimer = String(tid);
+}
 
-  state.plan = selected.map((d) => scaleDrillForLevel(d, levelInfo, duration));
+function resetArmedButton(btn) {
+  if (!btn || btn.dataset.armed !== '1') return;
+  clearTimeout(Number(btn.dataset.armTimer));
+  btn.dataset.armed = '0';
+  btn.classList.remove('confirm-warn');
+  if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+}
+
+// ==================== 課表進度計算 ====================
+function refreshPlan() {
+  state.plan = buildPlan(state.settings);
   if (state.activeIndex >= state.plan.length) {
     state.activeIndex = 0;
   }
 }
 
-// ==================== 渲染：今日課表 ====================
+function getPlanProgressMetrics() {
+  const totalDrills = state.plan.length;
+  const totalSets = state.plan.reduce((sum, d) => sum + d.sets, 0);
+  const estMin = state.plan.reduce((sum, d) => sum + d.estMin, 0);
+  let cappedDoneSets = 0;
+  let rawDoneSets = 0;
+  let doneDrills = 0;
+
+  state.plan.forEach((d) => {
+    const s = state.completedSets[d.id] || 0;
+    rawDoneSets += s;
+    cappedDoneSets += Math.min(s, d.sets);
+    if (s >= d.sets) doneDrills += 1;
+  });
+
+  const percent = totalSets > 0 ? Math.min(100, Math.round((cappedDoneSets / totalSets) * 100)) : 0;
+  const firstIncompleteIdx = state.plan.findIndex((d) => (state.completedSets[d.id] || 0) < d.sets);
+
+  return {
+    totalDrills,
+    totalSets,
+    estMin,
+    cappedDoneSets,
+    rawDoneSets,
+    doneDrills,
+    percent,
+    firstIncompleteIdx
+  };
+}
+
+function syncSegmentedControls() {
+  const syncGroup = (groupId, currentVal) => {
+    document.querySelectorAll(`#${groupId} .seg-btn`).forEach((btn) => {
+      btn.classList.toggle('active', String(btn.dataset.val) === String(currentVal));
+    });
+  };
+  syncGroup('segDuration', state.settings.duration);
+  syncGroup('segVenue', state.settings.venue);
+  syncGroup('segFocus', state.settings.focus);
+  document.getElementById('selectLevel').value = String(state.settings.level);
+}
+
+// ==================== 渲染：課表頁（Tab 1） ====================
 function renderPlan() {
   const levelInfo = getLevelInfo(state.settings.level);
   const venue = state.settings.venue;
+  const metrics = getPlanProgressMetrics();
 
-  const banner = document.getElementById('levelBanner');
-  banner.innerHTML = `
+  document.getElementById('levelBanner').innerHTML = `
     <div><strong>${levelInfo.name}（${levelInfo.tier}）</strong>：${levelInfo.summary}</div>
-    <div style="margin-top:4px;color:#cbd5e1;">🎯 訓練重點：${levelInfo.focus}</div>
+    <div style="margin-top:4px;color:#dbeafe;">🎯 訓練重點：${levelInfo.focus}</div>
   `;
 
-  const totalMin = state.plan.reduce((sum, d) => sum + d.estMin, 0);
-  const totalSets = state.plan.reduce((sum, d) => sum + d.sets, 0);
-  document.getElementById('planDrillCount').textContent = state.plan.length;
-  document.getElementById('planEstMin').textContent = totalMin;
-  document.getElementById('planTotalSets').textContent = totalSets;
+  document.getElementById('planDoneSets').textContent = metrics.cappedDoneSets;
+  document.getElementById('planTotalSets').textContent = metrics.totalSets;
+  document.getElementById('planDoneDrills').textContent = metrics.doneDrills;
+  document.getElementById('planDrillCount').textContent = metrics.totalDrills;
+  document.getElementById('planEstMin').textContent = metrics.estMin;
+  document.getElementById('planPercentBadge').textContent = `${metrics.percent}%`;
+  document.getElementById('planProgressBar').style.width = `${metrics.percent}%`;
+
+  const startBtn = document.getElementById('btnStartSession');
+  if (metrics.percent >= 100 && metrics.totalDrills > 0) {
+    startBtn.textContent = '🏆 全部完成！前往儲存紀錄';
+    startBtn.classList.add('cyan-cta');
+  } else if (metrics.cappedDoneSets > 0 && metrics.firstIncompleteIdx !== -1) {
+    startBtn.textContent = `▶ 繼續訓練（第 ${metrics.firstIncompleteIdx + 1} 項）`;
+    startBtn.classList.remove('cyan-cta');
+  } else {
+    startBtn.textContent = '▶ 開始今日課表';
+    startBtn.classList.remove('cyan-cta');
+  }
 
   const listEl = document.getElementById('planList');
   listEl.innerHTML = state.plan
     .map((drill, idx) => {
       const doneSets = state.completedSets[drill.id] || 0;
       const isDone = doneSets >= drill.sets;
+      const isCurrent = idx === state.activeIndex && !isDone;
       const venueTip = venue === 'arcade' ? `🏠 騎樓調整：${drill.arcadeTip}` : `🏟️ 空地建議：${drill.gymTip}`;
       const linkedVideos = state.videos.filter((v) => v.linkedDrillId === drill.id);
 
       return `
-        <article class="drill-card ${isDone ? 'completed' : ''}">
+        <article class="drill-card ${isDone ? 'completed' : ''} ${isCurrent ? 'active-current' : ''}">
           <div class="drill-head">
             <div>
               <span class="badge ${drill.category}">${drill.categoryLabel}</span>
-              ${drill.usesDirectionCoach ? '<span class="badge" style="margin-left:4px;">支援隨機方向燈</span>' : ''}
+              ${drill.usesDirectionCoach ? '<span class="badge" style="margin-left:4px;">⚡ 支援 6 點燈</span>' : ''}
               <h3 class="drill-title">${idx + 1}. ${escapeHtml(drill.name)}</h3>
             </div>
-            <span class="muted small">${doneSets}/${drill.sets} 組</span>
+            <span class="set-progress-pill">${isDone ? '✓ ' : ''}${doneSets} / ${drill.sets} 組</span>
           </div>
 
           <div class="prescription-pills">
@@ -440,7 +211,7 @@ function renderPlan() {
             <ol class="steps-list">
               ${drill.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
             </ol>
-            <p class="small" style="color:#a3e635;margin-top:4px;">💡 關鍵提醒：${escapeHtml(drill.keyPoint)}</p>
+            <p class="keypoint-line">💡 關鍵提醒：${escapeHtml(drill.keyPoint)}</p>
             <div class="tip-box">${escapeHtml(venueTip)}</div>
           </details>
 
@@ -448,6 +219,7 @@ function renderPlan() {
             linkedVideos.length
               ? `<div class="linked-videos">
                   ${linkedVideos
+                    .slice(0, 3)
                     .map(
                       (v) =>
                         `<a class="video-tag-link" href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">🎬 ${escapeHtml(v.title)}</a>`
@@ -458,9 +230,9 @@ function renderPlan() {
           }
 
           <div class="drill-footer">
-            <span class="muted small">${isDone ? '✅ 已達目標組數' : '點擊進入組數與計時引導'}</span>
-            <button class="primary-btn small-btn" type="button" data-start-drill="${idx}">
-              ${isDone ? '再次練習' : '開始這項'}
+            <span class="muted small">${isDone ? '✅ 本項已達標' : doneSets > 0 ? `進行中（已完成 ${doneSets} 組）` : '點擊進入專注訓練'}</span>
+            <button class="${isDone ? 'ghost-btn' : 'primary-btn'} small-btn" type="button" data-start-drill="${idx}">
+              ${isDone ? '再次練習' : doneSets > 0 ? '繼續這項' : '開始這項'}
             </button>
           </div>
         </article>
@@ -477,21 +249,43 @@ function renderPlan() {
   });
 }
 
-// ==================== 渲染：訓練計時與組數統計 ====================
+// ==================== 專注訓練頁（Tab 2）與時間戳精準計時器 ====================
 function getActiveDrill() {
   return state.plan[state.activeIndex] || null;
+}
+
+function getDefaultPhaseSeconds(drill, phase) {
+  if (!drill) return 45;
+  if (phase === 'work') {
+    return drill.mode === 'timer' ? drill.value : 45;
+  }
+  return drill.rest > 0 ? drill.rest : 30;
 }
 
 function selectActiveDrill(index, resetTimer = true) {
   if (!state.plan.length) return;
   state.activeIndex = Math.max(0, Math.min(index, state.plan.length - 1));
+  saveSession();
   stopTimer();
+
   const drill = getActiveDrill();
   if (resetTimer && drill) {
     state.timer.phase = 'work';
-    state.timer.remainingSec = drill.mode === 'timer' ? drill.value : Math.max(30, drill.rest || 45);
+    const sec = getDefaultPhaseSeconds(drill, 'work');
+    state.timer.totalSec = sec;
+    state.timer.remainingSec = sec;
+    state.timer.lastBeepSec = null;
   }
   renderActiveDrill();
+  renderPlan();
+}
+
+function switchTrainTool(mode) {
+  state.trainToolMode = mode === 'coach' ? 'coach' : 'timer';
+  document.getElementById('btnToolTimer').classList.toggle('active', state.trainToolMode === 'timer');
+  document.getElementById('btnToolCoach').classList.toggle('active', state.trainToolMode === 'coach');
+  document.getElementById('panelToolTimer').classList.toggle('active', state.trainToolMode === 'timer');
+  document.getElementById('panelToolCoach').classList.toggle('active', state.trainToolMode === 'coach');
 }
 
 function renderActiveDrill() {
@@ -499,23 +293,49 @@ function renderActiveDrill() {
   if (!drill) return;
 
   const doneSets = state.completedSets[drill.id] || 0;
-  document.getElementById('activeDrillCategory').textContent = drill.categoryLabel;
-  document.getElementById('activeDrillCategory').className = `badge ${drill.category}`;
+  const metrics = getPlanProgressMetrics();
+
+  const catEl = document.getElementById('activeDrillCategory');
+  catEl.textContent = drill.categoryLabel;
+  catEl.className = `badge ${drill.category}`;
+
   document.getElementById('activeDrillProgress').textContent = `第 ${state.activeIndex + 1} / ${state.plan.length} 項`;
+  document.getElementById('trainMiniProgressBar').style.width = `${metrics.percent}%`;
   document.getElementById('activeDrillName').textContent = drill.name;
-  document.getElementById('activeDrillPrescription').textContent = `建議處方：${drill.prescriptionText}`;
+  document.getElementById('activeDrillPrescription').textContent = drill.prescriptionText;
+
+  document.getElementById('coachRecommendBadge').classList.toggle('hidden', !drill.usesDirectionCoach);
 
   document.getElementById('currentSetNum').textContent = doneSets;
   document.getElementById('targetSetNum').textContent = drill.sets;
+  document.getElementById('finishDoneSummary').textContent = metrics.rawDoneSets;
 
-  const dotsEl = document.getElementById('setDots');
-  dotsEl.innerHTML = Array.from({ length: drill.sets })
+  document.getElementById('setDots').innerHTML = Array.from({ length: drill.sets })
     .map((_, i) => `<span class="set-dot ${i < doneSets ? 'done' : ''}"></span>`)
     .join('');
 
+  // 智慧主行動按鈕狀態切換
+  const smartBtn = document.getElementById('btnCompleteSetAndRest');
+  if (doneSets < drill.sets) {
+    smartBtn.classList.remove('cyan-cta');
+    const nextSetNo = doneSets + 1;
+    smartBtn.textContent =
+      drill.rest > 0 && nextSetNo < drill.sets
+        ? `✓ 完成第 ${nextSetNo} 組 → 休息 ${drill.rest} 秒`
+        : `✓ 完成第 ${nextSetNo} 組（最後一組）`;
+  } else if (metrics.firstIncompleteIdx !== -1 && metrics.firstIncompleteIdx !== state.activeIndex) {
+    smartBtn.classList.add('cyan-cta');
+    smartBtn.textContent = `🎉 本項達標！前往第 ${metrics.firstIncompleteIdx + 1} 項 →`;
+  } else {
+    smartBtn.classList.add('cyan-cta');
+    smartBtn.textContent = '🏆 今日課表全數達標！展開打卡儲存 ↓';
+  }
+
+  // 折疊抽屜內容
   document.getElementById('activeDrillSteps').innerHTML = drill.steps
     .map((s) => `<li>${escapeHtml(s)}</li>`)
     .join('');
+  document.getElementById('activeDrillKeyPoint').textContent = `💡 關鍵提醒：${drill.keyPoint}`;
 
   const venueTip =
     state.settings.venue === 'arcade'
@@ -528,10 +348,10 @@ function renderActiveDrill() {
     ? linkedVideos
         .map(
           (v) =>
-            `<a class="video-tag-link" href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">🎬 參考影片：${escapeHtml(v.title)}</a>`
+            `<a class="video-tag-link" href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">🎬 ${escapeHtml(v.title)}</a>`
         )
         .join('')
-    : '<span class="muted small">可在「影片庫」將你的 IG / FB Reels 關聯到這個動作。</span>';
+    : '<span class="muted small">可在「影片庫」將教學影片關聯到此動作。</span>';
 
   document.getElementById('btnPrevDrill').disabled = state.activeIndex === 0;
   document.getElementById('btnNextDrill').disabled = state.activeIndex === state.plan.length - 1;
@@ -543,8 +363,21 @@ function renderTimerUI() {
   const isWork = state.timer.phase === 'work';
   const modeWork = document.getElementById('btnModeWork');
   const modeRest = document.getElementById('btnModeRest');
-  if (modeWork.classList.contains('active') !== isWork) modeWork.classList.toggle('active', isWork);
-  if (modeRest.classList.contains('active') === isWork) modeRest.classList.toggle('active', !isWork);
+
+  modeWork.classList.toggle('active', isWork);
+  modeRest.classList.toggle('rest-active', !isWork);
+
+  const wrap = document.getElementById('ringTimerWrap');
+  wrap.classList.toggle('rest-mode', !isWork);
+  const isUrgent = state.timer.running && state.timer.remainingSec > 0 && state.timer.remainingSec <= 3;
+  wrap.classList.toggle('urgent', isUrgent);
+
+  // 更新 SVG 圓環進度
+  const total = Math.max(1, state.timer.totalSec || 1);
+  const ratio = Math.max(0, Math.min(1, state.timer.remainingSec / total));
+  const offset = RING_CIRCUMFERENCE * (1 - ratio);
+  const ringEl = document.getElementById('timerRingProgress');
+  ringEl.style.strokeDashoffset = offset.toFixed(2);
 
   const displayEl = document.getElementById('timerDisplay');
   const formatted = formatSec(state.timer.remainingSec);
@@ -560,9 +393,37 @@ function renderTimerUI() {
     : '準備組間休息';
   if (stateEl.textContent !== nextStateText) stateEl.textContent = nextStateText;
 
+  const hintEl = document.getElementById('timerTapHint');
+  const nextHint = state.timer.running ? '點擊圓環可暫停' : '點擊圓環開始計時';
+  if (hintEl.textContent !== nextHint) hintEl.textContent = nextHint;
+
   const toggleBtn = document.getElementById('btnTimerToggle');
-  const nextBtnText = state.timer.running ? '暫停' : '開始';
+  const nextBtnText = state.timer.running ? '暫停' : '開始計時';
   if (toggleBtn.textContent !== nextBtnText) toggleBtn.textContent = nextBtnText;
+}
+
+// 時間戳驅動 tick（不受背景節流影響）
+function tickTimer() {
+  if (!state.timer.running || !state.timer.endAt) return;
+  const msLeft = state.timer.endAt - Date.now();
+  const nextSec = Math.max(0, Math.ceil(msLeft / 1000));
+
+  if (nextSec !== state.timer.remainingSec) {
+    state.timer.remainingSec = nextSec;
+    if (nextSec > 0 && nextSec <= 3 && state.timer.lastBeepSec !== nextSec) {
+      state.timer.lastBeepSec = nextSec;
+      beep(660, 90, 0.16);
+      triggerVibrate(35);
+    }
+    renderTimerUI();
+  }
+
+  if (msLeft <= 0) {
+    state.timer.remainingSec = 0;
+    stopTimer();
+    playPhaseCompleteSound();
+    handleTimerFinished();
+  }
 }
 
 function startTimer() {
@@ -572,31 +433,22 @@ function startTimer() {
   }
   ensureAudio();
   state.timer.running = true;
+  state.timer.endAt = Date.now() + state.timer.remainingSec * 1000;
+  state.timer.lastBeepSec = null;
   beep(740, 100, 0.16);
   triggerVibrate(45);
   updateWakeLock();
   renderTimerUI();
 
-  state.timer.intervalId = setInterval(() => {
-    state.timer.remainingSec -= 1;
-    if (state.timer.remainingSec > 0 && state.timer.remainingSec <= 3) {
-      beep(660, 90, 0.15);
-      triggerVibrate(30);
-    }
-    if (state.timer.remainingSec <= 0) {
-      state.timer.remainingSec = 0;
-      stopTimer();
-      playPhaseCompleteSound();
-      handleTimerFinished();
-      return;
-    }
-    const displayEl = document.getElementById('timerDisplay');
-    displayEl.textContent = formatSec(state.timer.remainingSec);
-  }, 1000);
+  state.timer.intervalId = setInterval(tickTimer, 250);
 }
 
 function stopTimer() {
+  if (state.timer.running && state.timer.endAt) {
+    state.timer.remainingSec = Math.max(0, Math.ceil((state.timer.endAt - Date.now()) / 1000));
+  }
   state.timer.running = false;
+  state.timer.endAt = null;
   if (state.timer.intervalId) {
     clearInterval(state.timer.intervalId);
     state.timer.intervalId = null;
@@ -606,16 +458,29 @@ function stopTimer() {
 }
 
 function resetTimerToPhase(phase) {
-  stopTimer();
+  state.timer.running = false;
+  state.timer.endAt = null;
+  if (state.timer.intervalId) {
+    clearInterval(state.timer.intervalId);
+    state.timer.intervalId = null;
+  }
   const drill = getActiveDrill();
   state.timer.phase = phase;
-  if (!drill) {
-    state.timer.remainingSec = 45;
-  } else if (phase === 'work') {
-    state.timer.remainingSec = drill.mode === 'timer' ? drill.value : 45;
-  } else {
-    state.timer.remainingSec = drill.rest > 0 ? drill.rest : 30;
+  const sec = getDefaultPhaseSeconds(drill, phase);
+  state.timer.totalSec = sec;
+  state.timer.remainingSec = sec;
+  state.timer.lastBeepSec = null;
+  updateWakeLock();
+  renderTimerUI();
+}
+
+function add15Seconds() {
+  state.timer.remainingSec += 15;
+  state.timer.totalSec = Math.max(state.timer.totalSec, state.timer.remainingSec);
+  if (state.timer.running && state.timer.endAt) {
+    state.timer.endAt += 15000;
   }
+  triggerVibrate(25);
   renderTimerUI();
 }
 
@@ -627,10 +492,12 @@ function handleTimerFinished() {
     if (drill.mode === 'timer') {
       incrementSet(true);
     } else {
-      showToast('動作計時結束！');
+      showToast('⏱️ 動作計時結束！');
+      resetTimerToPhase('work');
     }
   } else {
-    showToast('休息結束，準備開始下一組！');
+    showToast('🔥 休息結束，準備開始下一組！');
+    speakZone('休息結束，準備下一組');
     resetTimerToPhase('work');
   }
 }
@@ -640,18 +507,21 @@ function incrementSet(autoRest = false) {
   if (!drill) return;
   const next = (state.completedSets[drill.id] || 0) + 1;
   state.completedSets[drill.id] = next;
+  saveSession();
   beep(988, 120, 0.18);
+  triggerVibrate(50);
   renderActiveDrill();
   renderPlan();
 
   if (next >= drill.sets) {
-    showToast(`🎉 已完成「${drill.name}」全部 ${drill.sets} 組！`);
     playPhaseCompleteSound();
     stopTimer();
+    showToast(`🎉 已完成「${drill.name}」全部 ${drill.sets} 組！`);
   } else if (autoRest && drill.rest > 0) {
+    switchTrainTool('timer');
     resetTimerToPhase('rest');
     startTimer();
-    showToast(`完成第 ${next} 組，開始休息 ${drill.rest} 秒`);
+    showToast(`✓ 完成第 ${next} 組，開始休息 ${drill.rest} 秒`);
   }
 }
 
@@ -660,8 +530,33 @@ function decrementSet() {
   if (!drill) return;
   const cur = state.completedSets[drill.id] || 0;
   state.completedSets[drill.id] = Math.max(0, cur - 1);
+  saveSession();
+  triggerVibrate(25);
   renderActiveDrill();
   renderPlan();
+}
+
+function handleSmartPrimaryAction() {
+  const drill = getActiveDrill();
+  if (!drill) return;
+  const doneSets = state.completedSets[drill.id] || 0;
+
+  if (doneSets < drill.sets) {
+    incrementSet(true);
+    return;
+  }
+
+  const metrics = getPlanProgressMetrics();
+  if (metrics.firstIncompleteIdx !== -1 && metrics.firstIncompleteIdx !== state.activeIndex) {
+    selectActiveDrill(metrics.firstIncompleteIdx, true);
+    showToast(`已切換至第 ${metrics.firstIncompleteIdx + 1} 項！`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    const finishDrawer = document.getElementById('drawerFinish');
+    finishDrawer.open = true;
+    finishDrawer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('inputSessionNote').focus();
+  }
 }
 
 // ==================== 隨機 6 點方向反應燈 ====================
@@ -686,7 +581,7 @@ function toggleCoach() {
     state.coach.intervalId = null;
     state.coach.running = false;
     btn.textContent = '啟動燈號';
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    cancelSpeech();
     updateWakeLock();
     document.querySelectorAll('.court-zone').forEach((el) => el.classList.remove('lit'));
     document.getElementById('coachCurrentCall').textContent = '待機中：按「啟動燈號」開始隨機呼點';
@@ -701,16 +596,35 @@ function toggleCoach() {
   }
 }
 
-// ==================== 影片庫管理 ====================
+// ==================== 影片庫管理（Tab 3） ====================
 function renderVideos() {
   const listEl = document.getElementById('videoList');
-  const filtered =
-    state.videoFilter === '全部'
-      ? state.videos
-      : state.videos.filter((v) => v.category === state.videoFilter);
+  const q = (state.videoSearch || '').trim().toLowerCase();
+
+  const filtered = state.videos.filter((v) => {
+    // 分類 / 快捷篩選
+    if (state.videoFilter === '__reels__') {
+      if (v.platform !== 'Instagram' && v.platform !== 'Facebook') return false;
+    } else if (state.videoFilter === '__embed__') {
+      const canEmbed = (v.platform === 'Instagram' || v.platform.startsWith('YouTube')) && Boolean(v.shortcode);
+      if (!canEmbed) return false;
+    } else if (state.videoFilter !== '全部' && v.category !== state.videoFilter) {
+      return false;
+    }
+
+    // 關鍵字搜尋
+    if (q) {
+      const hay = `${v.title} ${v.notes || ''} ${v.category} ${v.platform}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const countEl = document.getElementById('videoResultCount');
+  if (countEl) countEl.textContent = `${filtered.length} 支`;
 
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="card"><p class="muted">此分類目前沒有影片，可點右上角「＋ 新增影片」加入。</p></div>`;
+    listEl.innerHTML = `<div class="card"><p class="muted">找不到符合條件的影片，試著清空搜尋關鍵字或切換分類。</p></div>`;
     return;
   }
 
@@ -762,7 +676,7 @@ function renderVideos() {
       } else {
         const sc = btn.dataset.embedCode;
         const platform = btn.dataset.embedPlatform;
-        if (platform === 'YouTube') {
+        if (platform.startsWith('YouTube')) {
           slot.innerHTML = `
             <div class="embed-wrap yt">
               <iframe src="https://www.youtube.com/embed/${encodeURIComponent(sc)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>
@@ -790,6 +704,8 @@ function openVideoModal(videoId = null) {
     DRILLS.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
 
   const deleteBtn = document.getElementById('btnDeleteVideo');
+  resetArmedButton(deleteBtn);
+
   if (videoId) {
     const v = state.videos.find((x) => x.id === videoId);
     if (!v) return;
@@ -815,25 +731,67 @@ function openVideoModal(videoId = null) {
   modal.showModal();
 }
 
-// ==================== 訓練紀錄 ====================
-function computeStreak(logs) {
-  if (!logs.length) return 0;
-  const uniqueDays = [...new Set(logs.map((l) => l.dateKey))].sort().reverse();
-  const today = new Date();
-  const toKey = (d) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// ==================== 訓練紀錄（Tab 4） ====================
+function renderWeeklyChart() {
+  const wrap = document.getElementById('weeklyChartWrap');
+  const labelEl = document.getElementById('weeklyTotalSetsLabel');
+  if (!wrap) return;
 
-  let streak = 0;
-  const cursor = new Date(today);
-  // 若今天還沒練，但昨天有練，也算連續中
-  if (!uniqueDays.includes(toKey(cursor))) {
-    cursor.setDate(cursor.getDate() - 1);
+  const days = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = getTodayKey(d);
+    const sets = state.logs
+      .filter((l) => l.dateKey === key)
+      .reduce((s, l) => s + (l.completedSets || 0), 0);
+    days.push({
+      key,
+      label: i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`,
+      sets,
+      isToday: i === 0
+    });
   }
-  while (uniqueDays.includes(toKey(cursor))) {
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
+
+  const weekTotal = days.reduce((s, d) => s + d.sets, 0);
+  if (labelEl) labelEl.textContent = `本週 ${weekTotal} 組`;
+
+  const maxSets = Math.max(10, ...days.map((d) => d.sets));
+  const chartW = 350;
+  const chartH = 148;
+  const barW = 28;
+  const gap = (chartW - barW * 7) / 8;
+  const baseLineY = 114;
+  const maxBarH = 82;
+
+  const barsSvg = days
+    .map((d, idx) => {
+      const x = gap + idx * (barW + gap);
+      const h = d.sets > 0 ? Math.max(8, Math.round((d.sets / maxSets) * maxBarH)) : 4;
+      const y = baseLineY - h;
+      const fill = d.isToday ? '#a3e635' : d.sets > 0 ? '#38bdf8' : 'rgba(148,163,184,0.22)';
+      const valText = d.sets > 0 ? String(d.sets) : '';
+      return `
+        <g>
+          <rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${h}" rx="7" fill="${fill}" />
+          ${
+            valText
+              ? `<text x="${(x + barW / 2).toFixed(1)}" y="${y - 6}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${valText}</text>`
+              : ''
+          }
+          <text x="${(x + barW / 2).toFixed(1)}" y="135" text-anchor="middle" fill="${d.isToday ? '#a3e635' : '#94a3b8'}" font-size="10.5" font-weight="${d.isToday ? '700' : '500'}">${d.label}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  wrap.innerHTML = `
+    <svg class="weekly-chart-svg" viewBox="0 0 ${chartW} ${chartH}" role="img" aria-label="近 7 天完成組數長條圖">
+      <line x1="8" y1="${baseLineY}" x2="${chartW - 8}" y2="${baseLineY}" stroke="rgba(148,163,184,0.2)" stroke-width="1" />
+      ${barsSvg}
+    </svg>
+  `;
 }
 
 function renderHistory() {
@@ -847,9 +805,11 @@ function renderHistory() {
   document.getElementById('statStreak').textContent = streak;
   document.getElementById('statTotalSets').textContent = totalSets;
 
+  renderWeeklyChart();
+
   const listEl = document.getElementById('historyList');
   if (!state.logs.length) {
-    listEl.innerHTML = `<p class="muted small">目前尚無訓練紀錄。完成課表後，在「計時統計」分頁最下方點擊「儲存到訓練紀錄」即可記錄！</p>`;
+    listEl.innerHTML = `<p class="muted small">目前尚無訓練紀錄。完成訓練後，在「專注訓練」分頁展開「結束訓練並儲存紀錄」即可打卡！</p>`;
     return;
   }
 
@@ -859,8 +819,8 @@ function renderHistory() {
       <div class="history-item">
         <div>
           <h4>${escapeHtml(log.dateText)}｜${log.level} 級（${log.venue === 'arcade' ? '門口騎樓' : '健身房空地'}）</h4>
-          <p>⏱️ ${log.minutes} 分鐘 ・ 完成 ${log.completedSets} 組（${log.drillsCount} 個動作）</p>
-          ${log.note ? `<p style="color:#cbd5e1;">📝 ${escapeHtml(log.note)}</p>` : ''}
+          <p>⏱️ ${log.minutes} 分鐘 ・ 完成 ${log.completedSets} 組（${log.drillsCount} 個項目）</p>
+          ${log.note ? `<p style="color:#dbeafe;">📝 ${escapeHtml(log.note)}</p>` : ''}
         </div>
         <button class="ghost-btn small-btn" type="button" data-del-log="${escapeHtml(log.id)}">刪除</button>
       </div>
@@ -870,23 +830,21 @@ function renderHistory() {
 
   listEl.querySelectorAll('[data-del-log]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.logs = state.logs.filter((l) => l.id !== btn.dataset.delLog);
-      saveLogs();
-      renderHistory();
-      showToast('已刪除該筆訓練紀錄');
+      handleTwoStepConfirm(btn, '確認刪除？', () => {
+        state.logs = state.logs.filter((l) => l.id !== btn.dataset.delLog);
+        saveLogs();
+        renderHistory();
+        showToast('已刪除該筆訓練紀錄');
+      });
     });
   });
 }
 
-function saveCurrentWorkoutLog() {
+function commitWorkoutLog(setsToRecord) {
   const now = new Date();
-  const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const dateKey = getTodayKey(now);
   const dateText = `${dateKey} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-  const completedSets = state.plan.reduce((sum, d) => sum + (state.completedSets[d.id] || 0), 0);
-  const planTotalSets = state.plan.reduce((sum, d) => sum + d.sets, 0);
   const estTotalMin = state.plan.reduce((sum, d) => sum + d.estMin, 0);
-  const actualSets = completedSets > 0 ? completedSets : planTotalSets;
   const note = document.getElementById('inputSessionNote').value.trim();
 
   state.logs.unshift({
@@ -897,19 +855,32 @@ function saveCurrentWorkoutLog() {
     venue: state.settings.venue,
     focus: state.settings.focus,
     minutes: estTotalMin,
-    completedSets: actualSets,
+    completedSets: setsToRecord,
     drillsCount: state.plan.length,
     note
   });
 
   saveLogs();
   document.getElementById('inputSessionNote').value = '';
-  state.completedSets = {};
+  document.getElementById('drawerFinish').open = false;
+  resetSessionProgress();
   renderPlan();
-  renderActiveDrill();
+  selectActiveDrill(0, true);
   renderHistory();
   switchTab('history');
   showToast('✅ 已儲存今日訓練紀錄！');
+}
+
+function handleSaveWorkoutLogClick(btn) {
+  const metrics = getPlanProgressMetrics();
+  if (metrics.rawDoneSets === 0) {
+    handleTwoStepConfirm(btn, `目前 0 組，再點一次以整套（${metrics.totalSets} 組）打卡`, () => {
+      commitWorkoutLog(metrics.totalSets);
+    });
+    return;
+  }
+  resetArmedButton(btn);
+  commitWorkoutLog(metrics.rawDoneSets);
 }
 
 // ==================== 分頁與 Modal ====================
@@ -923,6 +894,7 @@ function switchTab(tabName) {
   if (tabName === 'timer') {
     renderActiveDrill();
   }
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function renderLevelGuideModal() {
@@ -933,7 +905,7 @@ function renderLevelGuideModal() {
         <h4>${l.name}（${l.tier}）</h4>
         <p style="margin:0 0 4px;">${l.summary}</p>
         <p class="muted" style="margin:0 0 6px;">非球場重點：${l.focus}</p>
-        <ul style="margin:0;padding-left:18px;color:#cbd5e1;">
+        <ul style="margin:0;padding-left:18px;color:#dbeafe;">
           ${l.keyGoals.map((g) => `<li>${g}</li>`).join('')}
         </ul>
       </div>
@@ -945,42 +917,61 @@ function renderLevelGuideModal() {
 function init() {
   loadStorage();
 
-  // 填充 3–10 級選單
+  // 等級選單
   const levelSelect = document.getElementById('selectLevel');
-  levelSelect.innerHTML = LEVELS.map(
-    (l) => `<option value="${l.level}">${l.name}</option>`
-  ).join('');
-  levelSelect.value = String(state.settings.level);
-  document.getElementById('selectDuration').value = String(state.settings.duration);
-  document.getElementById('selectVenue').value = state.settings.venue;
-  document.getElementById('selectFocus').value = state.settings.focus;
+  levelSelect.innerHTML = LEVELS.map((l) => `<option value="${l.level}">${l.name}</option>`).join('');
+
+  syncSegmentedControls();
   document.getElementById('chkSound').checked = state.settings.sound;
   document.getElementById('chkVibrate').checked = state.settings.vibrate;
   document.getElementById('chkVoice').checked = state.settings.voice;
 
-  generatePlan();
+  refreshPlan();
   renderPlan();
-  selectActiveDrill(0, true);
+  selectActiveDrill(state.activeIndex, true);
   renderVideos();
   renderHistory();
   renderLevelGuideModal();
 
-  // 設定變動
-  const onConfigChange = () => {
-    state.settings.level = Number(document.getElementById('selectLevel').value);
-    state.settings.duration = Number(document.getElementById('selectDuration').value);
-    state.settings.venue = document.getElementById('selectVenue').value;
-    state.settings.focus = document.getElementById('selectFocus').value;
+  // 背景切回前景時：立刻校正時間戳倒數 & 恢復螢幕恆亮
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (state.timer.running) tickTimer();
+      if (state.timer.running || state.coach.running) updateWakeLock();
+    }
+  });
+
+  // 等級下拉與膠囊快選事件
+  const applyNewConfig = () => {
     saveSettings();
-    generatePlan();
+    refreshPlan();
     renderPlan();
     selectActiveDrill(0, true);
   };
 
-  ['selectLevel', 'selectDuration', 'selectVenue', 'selectFocus'].forEach((id) => {
-    document.getElementById(id).addEventListener('change', onConfigChange);
+  levelSelect.addEventListener('change', () => {
+    state.settings.level = Number(levelSelect.value);
+    applyNewConfig();
   });
 
+  const bindSegmentGroup = (groupId, settingKey, isNumeric = false) => {
+    document.getElementById(groupId).addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      const val = isNumeric ? Number(btn.dataset.val) : btn.dataset.val;
+      if (state.settings[settingKey] === val) return;
+      state.settings[settingKey] = val;
+      triggerVibrate(20);
+      syncSegmentedControls();
+      applyNewConfig();
+    });
+  };
+
+  bindSegmentGroup('segDuration', 'duration', true);
+  bindSegmentGroup('segVenue', 'venue', false);
+  bindSegmentGroup('segFocus', 'focus', false);
+
+  // 感官設定
   document.getElementById('chkSound').addEventListener('change', (e) => {
     state.settings.sound = e.target.checked;
     saveSettings();
@@ -996,7 +987,7 @@ function init() {
     if (e.target.checked) speakZone('語音呼點已開啟');
   });
 
-  // 離線狀態橫幅偵測
+  // 離線橫幅
   const updateOfflineBanner = () => {
     document.getElementById('offlineBanner').classList.toggle('hidden', navigator.onLine);
   };
@@ -1004,39 +995,69 @@ function init() {
   window.addEventListener('online', updateOfflineBanner);
   window.addEventListener('offline', updateOfflineBanner);
 
-  // 底部導覽
+  // 底部導覽列
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // 一鍵開始課表
+  // 課表頁：開始／繼續訓練 & 重設進度
   document.getElementById('btnStartSession').addEventListener('click', () => {
-    selectActiveDrill(0, true);
+    const metrics = getPlanProgressMetrics();
+    if (metrics.percent >= 100 && metrics.totalDrills > 0) {
+      switchTab('timer');
+      const finishDrawer = document.getElementById('drawerFinish');
+      finishDrawer.open = true;
+      finishDrawer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const targetIdx = metrics.firstIncompleteIdx !== -1 ? metrics.firstIncompleteIdx : 0;
+    selectActiveDrill(targetIdx, true);
     switchTab('timer');
-    showToast('已載入今日第 1 項課表，開始熱身！');
+    showToast(`已載入第 ${targetIdx + 1} 項課表！`);
   });
+
+  document.getElementById('btnResetSession').addEventListener('click', (e) => {
+    handleTwoStepConfirm(e.currentTarget, '確認重設？', () => {
+      stopTimer();
+      resetSessionProgress();
+      selectActiveDrill(0, true);
+      renderPlan();
+      showToast('已重設今日訓練組數進度');
+    });
+  });
+
+  // 專注訓練頁：工具視圖切換（環形計時 ↔ 6 點方向燈）
+  document.getElementById('btnToolTimer').addEventListener('click', () => switchTrainTool('timer'));
+  document.getElementById('btnToolCoach').addEventListener('click', () => switchTrainTool('coach'));
 
   // 上一項 / 下一項
   document.getElementById('btnPrevDrill').addEventListener('click', () => selectActiveDrill(state.activeIndex - 1, true));
   document.getElementById('btnNextDrill').addEventListener('click', () => selectActiveDrill(state.activeIndex + 1, true));
 
-  // 組數統計器
+  // 組數控制與智慧主按鈕
   document.getElementById('btnSetPlus').addEventListener('click', () => incrementSet(false));
   document.getElementById('btnSetMinus').addEventListener('click', () => decrementSet());
-  document.getElementById('btnCompleteSetAndRest').addEventListener('click', () => incrementSet(true));
+  document.getElementById('btnCompleteSetAndRest').addEventListener('click', handleSmartPrimaryAction);
 
-  // 計時器控制
-  document.getElementById('btnModeWork').addEventListener('click', () => resetTimerToPhase('work'));
-  document.getElementById('btnModeRest').addEventListener('click', () => resetTimerToPhase('rest'));
-  document.getElementById('btnTimerToggle').addEventListener('click', () => {
+  // 環形計時器控制（點擊圓環或按鈕皆可開始／暫停）
+  const toggleTimerRun = () => {
     if (state.timer.running) stopTimer();
     else startTimer();
+  };
+  document.getElementById('btnTimerToggle').addEventListener('click', toggleTimerRun);
+  const ringWrap = document.getElementById('ringTimerWrap');
+  ringWrap.addEventListener('click', toggleTimerRun);
+  ringWrap.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleTimerRun();
+    }
   });
+
+  document.getElementById('btnModeWork').addEventListener('click', () => resetTimerToPhase('work'));
+  document.getElementById('btnModeRest').addEventListener('click', () => resetTimerToPhase('rest'));
   document.getElementById('btnTimerReset').addEventListener('click', () => resetTimerToPhase(state.timer.phase));
-  document.getElementById('btnTimerAdd15').addEventListener('click', () => {
-    state.timer.remainingSec += 15;
-    renderTimerUI();
-  });
+  document.getElementById('btnTimerAdd15').addEventListener('click', add15Seconds);
   document.getElementById('btnSkipPhase').addEventListener('click', () => {
     resetTimerToPhase(state.timer.phase === 'work' ? 'rest' : 'work');
   });
@@ -1050,10 +1071,17 @@ function init() {
     }
   });
 
-  // 儲存訓練紀錄
-  document.getElementById('btnSaveWorkoutLog').addEventListener('click', saveCurrentWorkoutLog);
+  // 儲存訓練紀錄（含 0 組防誤觸確認）
+  document.getElementById('btnSaveWorkoutLog').addEventListener('click', (e) => {
+    handleSaveWorkoutLogClick(e.currentTarget);
+  });
 
-  // 影片篩選與管理
+  // 影片搜尋、篩選與管理
+  document.getElementById('inputVideoSearch').addEventListener('input', (e) => {
+    state.videoSearch = e.target.value;
+    renderVideos();
+  });
+
   document.getElementById('videoFilterRow').addEventListener('click', (e) => {
     const btn = e.target.closest('.filter-chip');
     if (!btn) return;
@@ -1100,15 +1128,17 @@ function init() {
     showToast('已儲存影片設定');
   });
 
-  document.getElementById('btnDeleteVideo').addEventListener('click', () => {
-    const id = document.getElementById('editVideoId').value;
-    state.videos = state.videos.filter((v) => v.id !== id);
-    saveVideos();
-    renderVideos();
-    renderPlan();
-    renderActiveDrill();
-    document.getElementById('videoModal').close();
-    showToast('已刪除影片');
+  document.getElementById('btnDeleteVideo').addEventListener('click', (e) => {
+    handleTwoStepConfirm(e.currentTarget, '確認刪除此影片？', () => {
+      const id = document.getElementById('editVideoId').value;
+      state.videos = state.videos.filter((v) => v.id !== id);
+      saveVideos();
+      renderVideos();
+      renderPlan();
+      renderActiveDrill();
+      document.getElementById('videoModal').close();
+      showToast('已刪除影片');
+    });
   });
 
   // 分級表 Modal
@@ -1149,7 +1179,8 @@ function init() {
         saveSettings();
         saveVideos();
         saveLogs();
-        generatePlan();
+        syncSegmentedControls();
+        refreshPlan();
         renderPlan();
         renderVideos();
         renderHistory();
@@ -1159,6 +1190,19 @@ function init() {
       }
     };
     reader.readAsText(file);
+  });
+
+  // iOS Safari 安裝引導卡偵測
+  const iosCard = document.getElementById('iosInstallCard');
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const iosDismissed = localStorage.getItem('bmt_ios_tip_dismissed') === '1';
+  if (iosCard && isIos && !isStandalone && !iosDismissed) {
+    iosCard.classList.remove('hidden');
+  }
+  document.getElementById('btnDismissIosTip')?.addEventListener('click', () => {
+    iosCard.classList.add('hidden');
+    localStorage.setItem('bmt_ios_tip_dismissed', '1');
   });
 
   // PWA Service Worker 註冊與新版更新提示條
@@ -1177,9 +1221,7 @@ function init() {
             };
           };
 
-          if (reg.waiting) {
-            showUpdateBanner(reg.waiting);
-          }
+          if (reg.waiting) showUpdateBanner(reg.waiting);
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;
             if (!newWorker) return;
