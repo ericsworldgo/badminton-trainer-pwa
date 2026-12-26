@@ -23,12 +23,18 @@ export const state = {
     voice: true
   },
   plan: [],
+  planSeed: 0,
+  planOverrides: {}, // { [slotIndex]: drillId }
+  drillAdjustments: {}, // { [drillId]: { setsDelta, valDelta } }
+  extraDrillIds: [], // 自由動作庫或影片跳練暫時附加至今日課表的動作 ID
   activeIndex: 0,
   completedSets: {}, // { [drillId]: number }
   sessionDateKey: getTodayKey(),
   videos: [],
   videoFilter: '全部',
   videoSearch: '',
+  drillLibFilter: '全部',
+  drillLibSearch: '',
   logs: [],
   // 訓練頁單屏子視圖：'timer' | 'coach'
   trainToolMode: 'timer',
@@ -43,6 +49,8 @@ export const state = {
     intervalId: null
   },
   // 隨機 6 點方向燈
+  coachMode: 'all6', // 'all6' | 'corners4' | 'front2' | 'back2'
+  coachLinkTimer: true,
   coach: {
     running: false,
     intervalId: null,
@@ -59,7 +67,7 @@ export function loadStorage() {
     /* ignore */
   }
 
-  // 載入當日訓練進度（同一天重整或更新不會遺失組數）
+  // 載入當日訓練進度與微調（同一天重整或更新不會遺失）
   const todayKey = getTodayKey();
   state.sessionDateKey = todayKey;
   try {
@@ -70,13 +78,33 @@ export function loadStorage() {
           ? savedSession.completedSets
           : {};
       state.activeIndex = Number.isInteger(savedSession.activeIndex) ? savedSession.activeIndex : 0;
+      state.planSeed = Number.isInteger(savedSession.planSeed) ? savedSession.planSeed : 0;
+      state.planOverrides =
+        savedSession.planOverrides && typeof savedSession.planOverrides === 'object'
+          ? savedSession.planOverrides
+          : {};
+      state.drillAdjustments =
+        savedSession.drillAdjustments && typeof savedSession.drillAdjustments === 'object'
+          ? savedSession.drillAdjustments
+          : {};
+      state.extraDrillIds = Array.isArray(savedSession.extraDrillIds)
+        ? savedSession.extraDrillIds.filter((id) => typeof id === 'string')
+        : [];
     } else {
       state.completedSets = {};
       state.activeIndex = 0;
+      state.planSeed = 0;
+      state.planOverrides = {};
+      state.drillAdjustments = {};
+      state.extraDrillIds = [];
     }
   } catch {
     state.completedSets = {};
     state.activeIndex = 0;
+    state.planSeed = 0;
+    state.planOverrides = {};
+    state.drillAdjustments = {};
+    state.extraDrillIds = [];
   }
 
   try {
@@ -84,14 +112,40 @@ export function loadStorage() {
     const savedVer = Number(localStorage.getItem(STORAGE_KEYS.VIDEOS_VER) || 1);
     if (Array.isArray(savedVideos) && savedVideos.length) {
       if (savedVer < DEFAULT_VIDEOS_VERSION) {
-        const oldAutoIds = /^vid-(yt|cur)-/;
-        const userKept = savedVideos.filter((v) => !oldAutoIds.test(v.id));
-        const keptIds = new Set(userKept.map((v) => v.id));
-        state.videos = [...userKept, ...DEFAULT_VIDEOS.filter((v) => !keptIds.has(v.id))];
+        const defaultMap = new Map(DEFAULT_VIDEOS.map((v) => [v.id, v]));
+        const legacyAutoIds = /^vid-(yt|cur)-/;
+
+        const migrated = [];
+        const seenIds = new Set();
+
+        for (const v of savedVideos) {
+          if (!v || !v.id || seenIds.has(v.id)) continue;
+          const def = defaultMap.get(v.id);
+          if (!def) {
+            // 僅淘汰 v1 時代已退役的自動影片，完整保留使用者自建影片
+            if (savedVer < 2 && legacyAutoIds.test(v.id)) continue;
+            migrated.push(v);
+            seenIds.add(v.id);
+          } else {
+            // 既有預設影片：保留使用者自訂 title/notes；若未手動修改標題或無自訂筆記，同步最新 linkedDrillId
+            const hasCustomTitle = Boolean((v.title || '').trim()) && v.title !== def.title;
+            const hasCustomNotes = Boolean((v.notes || '').trim()) && v.notes !== def.notes;
+            const shouldSyncLink = !hasCustomTitle || !hasCustomNotes;
+            migrated.push({
+              ...v,
+              linkedDrillId: shouldSyncLink ? def.linkedDrillId : v.linkedDrillId
+            });
+            seenIds.add(v.id);
+          }
+        }
+
+        // 合併新版本新增的預設中文影片
+        const addedDefaults = DEFAULT_VIDEOS.filter((d) => !seenIds.has(d.id)).map((d) => structuredClone(d));
+        state.videos = [...migrated, ...addedDefaults];
         saveVideos();
       } else {
         const existingIds = new Set(savedVideos.map((v) => v.id));
-        const newDefaults = DEFAULT_VIDEOS.filter((v) => !existingIds.has(v.id));
+        const newDefaults = DEFAULT_VIDEOS.filter((v) => !existingIds.has(v.id)).map((d) => structuredClone(d));
         state.videos = newDefaults.length ? [...savedVideos, ...newDefaults] : savedVideos;
         if (newDefaults.length) saveVideos();
       }
@@ -119,7 +173,11 @@ export function saveSession() {
   const payload = {
     dateKey: getTodayKey(),
     activeIndex: state.activeIndex,
-    completedSets: state.completedSets
+    completedSets: state.completedSets,
+    planSeed: state.planSeed,
+    planOverrides: state.planOverrides,
+    drillAdjustments: state.drillAdjustments,
+    extraDrillIds: state.extraDrillIds
   };
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(payload));
 }
