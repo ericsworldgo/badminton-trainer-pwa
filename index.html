@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#070a0f" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>羽球非球場訓練｜3–10 級空拍與步伐 PWA</title>
@@ -198,13 +198,17 @@
               <button id="btnCoachToggle" class="primary-btn small-btn" type="button">啟動燈號</button>
             </div>
 
-            <div class="court-grid" id="courtGrid">
-              <div class="court-zone" data-zone="FL"><span>左前網</span><small>反手挑／放</small></div>
-              <div class="court-zone" data-zone="FR"><span>右前網</span><small>正手撲／挑</small></div>
-              <div class="court-zone" data-zone="ML"><span>左中場</span><small>反手平抽防</small></div>
-              <div class="court-zone" data-zone="MR"><span>右中場</span><small>正手平抽防</small></div>
-              <div class="court-zone" data-zone="BL"><span>左後場</span><small>頭頂／反拍</small></div>
-              <div class="court-zone" data-zone="BR"><span>右後場</span><small>正手殺／高</small></div>
+            <div class="court-stage">
+              <div class="court-net-bar"><span>NET 球網前方</span></div>
+              <div class="court-grid" id="courtGrid">
+                <div class="court-zone" data-zone="FL"><span>左前網</span><small>反手挑／放</small></div>
+                <div class="court-zone" data-zone="FR"><span>右前網</span><small>正手撲／挑</small></div>
+                <div class="court-zone" data-zone="ML"><span>左中場</span><small>反手平抽防</small></div>
+                <div class="court-zone" data-zone="MR"><span>右中場</span><small>正手平抽防</small></div>
+                <div class="court-zone" data-zone="BL"><span>左後場</span><small>頭頂／反拍</small></div>
+                <div class="court-zone" data-zone="BR"><span>右後場</span><small>正手殺／高</small></div>
+              </div>
+              <div class="court-base-label">BASE 底線後方</div>
             </div>
 
             <div id="coachCurrentCall" class="coach-call">待機中：按「啟動燈號」開始隨機呼點</div>
