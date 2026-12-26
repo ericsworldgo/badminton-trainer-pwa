@@ -1,19 +1,22 @@
 :root {
-  --bg: #080e1a;
-  --bg-elevated: #0f192c;
-  --bg-card: #15223a;
-  --bg-card-focus: #192946;
-  --border: rgba(148, 163, 184, 0.2);
-  --border-strong: rgba(163, 230, 53, 0.45);
+  /* 方案 A：夜場霓虹競技風（Pro Court Dark） */
+  --bg: #070a0f;
+  --bg-elevated: #0d131d;
+  --bg-card: rgba(20, 27, 41, 0.84);
+  --bg-card-focus: rgba(23, 32, 49, 0.92);
+  --border: rgba(148, 163, 184, 0.16);
+  --border-accent: rgba(200, 245, 62, 0.34);
   --text: #f8fafc;
-  --text-muted: #b4c3d8;
-  --accent: #a3e635;
-  --accent-dark: #152603;
-  --cyan: #38bdf8;
+  --text-muted: #b0c0d4;
+  --accent: #c8f53e;
+  --accent-dark: #121a03;
+  --accent-glow: rgba(200, 245, 62, 0.42);
+  --cyan: #22d3ee;
   --cyan-dark: #062538;
+  --cyan-glow: rgba(34, 211, 238, 0.4);
   --orange: #fb923c;
   --danger: #f87171;
-  --radius: 16px;
+  --radius: 18px;
   --nav-height: 68px;
 }
 
@@ -25,7 +28,15 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg);
+  background-color: var(--bg);
+  /* 極淡夜場燈光＋羽球場邊線幾何背景紋理（零額外圖片載入） */
+  background-image:
+    radial-gradient(ellipse 90% 42% at 50% -6%, rgba(200, 245, 62, 0.11), transparent 72%),
+    radial-gradient(ellipse 65% 38% at 92% 18%, rgba(34, 211, 238, 0.08), transparent 70%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+  background-attachment: fixed;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   line-height: 1.5;
@@ -37,10 +48,10 @@ html, body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 14px);
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 16px);
 }
 
-/* 頂部列 */
+/* ==================== 頂部列 ==================== */
 .topbar {
   position: sticky;
   top: 0;
@@ -50,8 +61,8 @@ html, body {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  background: rgba(8, 14, 26, 0.92);
-  backdrop-filter: blur(12px);
+  background: rgba(7, 10, 15, 0.86);
+  backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -62,21 +73,22 @@ html, body {
 }
 
 .brand-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  box-shadow: 0 0 14px rgba(200, 245, 62, 0.22);
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 1.04rem;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .subtitle {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--text-muted);
 }
 
@@ -85,7 +97,7 @@ html, body {
   gap: 8px;
 }
 
-/* 主要內容區 */
+/* ==================== 主要區域與分頁進場動畫 ==================== */
 .main-content {
   padding: 12px 12px 24px;
   flex: 1;
@@ -99,24 +111,34 @@ html, body {
 
 .tab-panel.active {
   display: flex;
+  animation: tabEnter 0.22s ease-out;
 }
 
-/* 通用卡片 */
+@keyframes tabEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ==================== 磨砂玻璃卡片 ==================== */
 .card {
   background: var(--bg-card);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 .card h2 {
   margin: 0 0 6px;
-  font-size: 1.06rem;
+  font-size: 1.1rem;
+  font-weight: 800;
 }
 
 .card h3 {
   margin: 0 0 8px;
-  font-size: 0.96rem;
+  font-size: 0.98rem;
+  font-weight: 700;
 }
 
 .muted {
@@ -144,7 +166,7 @@ html, body {
   flex: 1;
 }
 
-/* 表單基礎 */
+/* ==================== 表單基礎 ==================== */
 .two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -167,7 +189,7 @@ html, body {
   background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 12px;
   padding: 9px 12px;
   font-size: 0.92rem;
   font-weight: 600;
@@ -190,8 +212,8 @@ html, body {
   margin-top: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(34, 211, 238, 0.08);
+  border-left: 3px solid var(--cyan);
   font-size: 0.84rem;
 }
 
@@ -208,16 +230,17 @@ html, body {
 
 .seg-label {
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-muted);
+  letter-spacing: 0.02em;
 }
 
 .seg-group {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   background: var(--bg-elevated);
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 13px;
   border: 1px solid var(--border);
 }
 
@@ -230,7 +253,7 @@ html, body {
   background: transparent;
   color: var(--text-muted);
   border: none;
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 6px 4px;
   font-size: 0.82rem;
   font-weight: 700;
@@ -239,11 +262,12 @@ html, body {
   align-items: center;
   justify-content: center;
   line-height: 1.15;
-  transition: all 0.15s ease;
+  transition: all 0.16s ease;
 }
 
 .seg-btn strong {
-  font-size: 0.98rem;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .seg-btn small {
@@ -255,7 +279,7 @@ html, body {
 .seg-btn.active {
   background: var(--accent);
   color: var(--accent-dark);
-  box-shadow: 0 2px 10px rgba(163, 230, 53, 0.25);
+  box-shadow: 0 0 16px rgba(200, 245, 62, 0.28);
 }
 
 .seg-row-split {
@@ -271,10 +295,11 @@ html, body {
   }
 }
 
-/* 今日總進度英雄卡片 */
+/* ==================== 今日總進度英雄卡片 ==================== */
 .progress-hero-card {
-  background: linear-gradient(155deg, #192a48 0%, #132038 100%);
-  border-color: rgba(56, 189, 248, 0.35);
+  background: linear-gradient(145deg, rgba(24, 36, 56, 0.94) 0%, rgba(14, 21, 34, 0.94) 100%);
+  border-color: var(--border-accent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(200, 245, 62, 0.14);
 }
 
 .progress-hero-top {
@@ -288,34 +313,36 @@ html, body {
   font-size: 0.76rem;
   color: var(--cyan);
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .progress-stats-line {
   font-size: 0.9rem;
   color: var(--text);
-  margin-top: 2px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-stats-line strong {
   color: var(--accent);
-  font-size: 1.15rem;
+  font-size: 1.2rem;
 }
 
 .dot-sep {
-  margin: 0 4px;
+  margin: 0 5px;
   color: var(--text-muted);
 }
 
 .percent-badge {
-  background: rgba(163, 230, 53, 0.16);
+  background: rgba(200, 245, 62, 0.15);
   color: var(--accent);
-  border: 1px solid rgba(163, 230, 53, 0.4);
+  border: 1px solid rgba(200, 245, 62, 0.42);
   font-weight: 800;
   font-size: 0.9rem;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 12px rgba(200, 245, 62, 0.16);
 }
 
 .progress-track {
@@ -332,7 +359,8 @@ html, body {
   height: 100%;
   background: linear-gradient(90deg, var(--cyan), var(--accent));
   border-radius: 999px;
-  transition: width 0.3s ease;
+  transition: width 0.35s ease;
+  box-shadow: 0 0 12px rgba(200, 245, 62, 0.45);
 }
 
 .progress-hero-actions {
@@ -355,16 +383,18 @@ button {
   padding: 10px 16px;
   font-weight: 800;
   font-size: 0.94rem;
-  transition: transform 0.1s ease, background-color 0.15s ease;
+  transition: transform 0.1s ease, box-shadow 0.16s ease, background-color 0.15s ease;
+  box-shadow: 0 4px 14px rgba(200, 245, 62, 0.2);
 }
 
 .primary-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .primary-btn.cyan-cta {
   background: var(--cyan);
   color: var(--cyan-dark);
+  box-shadow: 0 4px 16px rgba(34, 211, 238, 0.28);
 }
 
 .primary-btn.full-width {
@@ -385,11 +415,16 @@ button {
   background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 12px;
   padding: 8px 12px;
   font-size: 0.86rem;
   font-weight: 600;
   white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ghost-btn:active {
+  transform: scale(0.97);
 }
 
 .ghost-btn.confirm-warn,
@@ -397,6 +432,7 @@ button {
   background: #dc2626;
   color: #fff;
   border-color: #f87171;
+  box-shadow: 0 0 14px rgba(220, 38, 38, 0.45);
 }
 
 .chip-btn {
@@ -424,12 +460,12 @@ button {
   background: rgba(248, 113, 113, 0.15);
   color: var(--danger);
   border: 1px solid rgba(248, 113, 113, 0.4);
-  border-radius: 11px;
+  border-radius: 12px;
   padding: 9px 14px;
   font-weight: 700;
 }
 
-/* ==================== 課表動作卡片 ==================== */
+/* ==================== 課表動作卡片（強化階層對比） ==================== */
 .drill-list {
   display: flex;
   flex-direction: column;
@@ -441,17 +477,33 @@ button {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px;
-  transition: border-color 0.2s ease, transform 0.15s ease;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s ease, opacity 0.2s ease;
 }
 
+/* 當前進行項目：左側霓虹強調條 */
 .drill-card.active-current {
-  border-color: rgba(56, 189, 248, 0.65);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+  border-color: rgba(34, 211, 238, 0.55);
+  background: var(--bg-card-focus);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.12);
+}
+
+.drill-card.active-current::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--accent), var(--cyan));
+  box-shadow: 0 0 10px var(--cyan-glow);
 }
 
 .drill-card.completed {
-  border-color: rgba(163, 230, 53, 0.6);
-  background: linear-gradient(180deg, rgba(163, 230, 53, 0.08), var(--bg-card));
+  border-color: rgba(200, 245, 62, 0.42);
+  background: linear-gradient(180deg, rgba(200, 245, 62, 0.06), rgba(16, 22, 34, 0.78));
+  opacity: 0.88;
 }
 
 .drill-head {
@@ -462,9 +514,10 @@ button {
 }
 
 .drill-title {
-  margin: 5px 0 4px;
-  font-size: 1rem;
-  font-weight: 700;
+  margin: 6px 0 4px;
+  font-size: 1.03rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }
 
 .set-progress-pill {
@@ -476,11 +529,12 @@ button {
   font-weight: 700;
   color: var(--text-muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .drill-card.completed .set-progress-pill {
-  background: rgba(163, 230, 53, 0.18);
-  border-color: rgba(163, 230, 53, 0.5);
+  background: rgba(200, 245, 62, 0.18);
+  border-color: rgba(200, 245, 62, 0.5);
   color: var(--accent);
 }
 
@@ -490,13 +544,13 @@ button {
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 700;
-  background: rgba(56, 189, 248, 0.16);
+  background: rgba(34, 211, 238, 0.15);
   color: var(--cyan);
 }
 
 .badge.warmup { background: rgba(251, 146, 60, 0.18); color: var(--orange); }
-.badge.footwork { background: rgba(56, 189, 248, 0.18); color: var(--cyan); }
-.badge.swing { background: rgba(163, 230, 53, 0.18); color: var(--accent); }
+.badge.footwork { background: rgba(34, 211, 238, 0.18); color: var(--cyan); }
+.badge.swing { background: rgba(200, 245, 62, 0.16); color: var(--accent); }
 .badge.combo { background: rgba(244, 114, 182, 0.18); color: #f472b6; }
 .badge.conditioning { background: rgba(192, 132, 252, 0.18); color: #c084fc; }
 .badge.cooldown { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; }
@@ -514,6 +568,7 @@ button {
   border-radius: 8px;
   padding: 3px 9px;
   font-size: 0.81rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .pill strong {
@@ -548,7 +603,7 @@ button {
 }
 
 .tip-box {
-  background: rgba(251, 146, 60, 0.12);
+  background: rgba(251, 146, 60, 0.11);
   border-left: 3px solid var(--orange);
   padding: 8px 10px;
   border-radius: 0 8px 8px 0;
@@ -576,9 +631,9 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: rgba(56, 189, 248, 0.14);
+  background: rgba(34, 211, 238, 0.12);
   color: var(--cyan);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  border: 1px solid rgba(34, 211, 238, 0.34);
   border-radius: 8px;
   padding: 5px 10px;
   font-size: 0.79rem;
@@ -611,7 +666,7 @@ button {
 }
 
 .icon-nav-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
@@ -641,12 +696,14 @@ button {
   height: 100%;
   background: linear-gradient(90deg, var(--cyan), var(--accent));
   transition: width 0.25s ease;
+  box-shadow: 0 0 8px var(--accent-glow);
 }
 
 .focus-title-block h2 {
   margin: 0;
-  font-size: 1.08rem;
-  line-height: 1.3;
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1.28;
 }
 
 .prescription-text {
@@ -654,6 +711,7 @@ button {
   color: var(--accent);
   font-weight: 700;
   font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .sensory-bar {
@@ -683,10 +741,21 @@ button {
   margin: 0;
 }
 
-/* 中央單屏 Hero 儀表卡 */
+/* ==================== 中央單屏 Hero 儀表卡 ==================== */
 .hero-workbench-card {
   padding: 12px 14px 14px;
-  border-color: rgba(56, 189, 248, 0.3);
+  border-color: var(--border-accent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(200, 245, 62, 0.1);
+}
+
+.hero-workbench-card.celebrate-glow {
+  animation: celebratePulse 0.9s ease-out;
+}
+
+@keyframes celebratePulse {
+  0% { box-shadow: 0 0 0 0 rgba(200, 245, 62, 0.55); border-color: var(--accent); }
+  50% { box-shadow: 0 0 38px 8px rgba(200, 245, 62, 0.35); border-color: var(--accent); }
+  100% { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42); }
 }
 
 .workbench-tabs {
@@ -695,7 +764,7 @@ button {
   gap: 6px;
   background: var(--bg-elevated);
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 13px;
   border: 1px solid var(--border);
   margin-bottom: 10px;
 }
@@ -705,24 +774,25 @@ button {
   background: transparent;
   color: var(--text-muted);
   border: none;
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 0.85rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
+  transition: all 0.15s ease;
 }
 
 .workbench-tab.active {
   background: var(--bg-card-focus);
   color: var(--text);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(34, 211, 238, 0.45);
 }
 
 .rec-dot {
-  background: rgba(163, 230, 53, 0.2);
+  background: rgba(200, 245, 62, 0.2);
   color: var(--accent);
   font-size: 0.68rem;
   padding: 1px 6px;
@@ -737,7 +807,6 @@ button {
   display: block;
 }
 
-/* 動作 / 休息小切換 */
 .phase-pills {
   display: flex;
   justify-content: center;
@@ -757,18 +826,20 @@ button {
 }
 
 .phase-pill.active {
-  background: rgba(163, 230, 53, 0.16);
+  background: rgba(200, 245, 62, 0.15);
   color: var(--accent);
   border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(200, 245, 62, 0.18);
 }
 
 .phase-pill.rest-active {
-  background: rgba(56, 189, 248, 0.18);
+  background: rgba(34, 211, 238, 0.16);
   color: var(--cyan);
   border-color: var(--cyan);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.2);
 }
 
-/* SVG 環形倒數計時器 */
+/* SVG 環形倒數計時器（霓虹光暈） */
 .ring-timer-wrap {
   position: relative;
   width: 216px;
@@ -781,13 +852,14 @@ button {
 }
 
 .ring-timer-wrap:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .ring-svg {
   width: 100%;
   height: 100%;
   transform: rotate(-90deg);
+  overflow: visible;
 }
 
 .ring-track {
@@ -803,24 +875,27 @@ button {
   stroke-linecap: round;
   stroke-dasharray: 603.19;
   stroke-dashoffset: 0;
-  transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease;
+  filter: drop-shadow(0 0 8px var(--accent-glow));
+  transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease, filter 0.2s ease;
 }
 
 .ring-timer-wrap.rest-mode .ring-progress {
   stroke: var(--cyan);
+  filter: drop-shadow(0 0 8px var(--cyan-glow));
 }
 
 .ring-timer-wrap.urgent .ring-progress {
   stroke: var(--orange);
+  filter: drop-shadow(0 0 12px rgba(251, 146, 60, 0.78));
 }
 
 .ring-timer-wrap.urgent {
-  animation: urgentPulse 0.55s ease-in-out infinite alternate;
+  animation: urgentPulse 0.52s ease-in-out infinite alternate;
 }
 
 @keyframes urgentPulse {
-  from { box-shadow: 0 0 0 0 rgba(251, 146, 60, 0.15); }
-  to { box-shadow: 0 0 28px 6px rgba(251, 146, 60, 0.42); }
+  from { box-shadow: 0 0 0 0 rgba(251, 146, 60, 0.18); }
+  to { box-shadow: 0 0 34px 8px rgba(251, 146, 60, 0.48); }
 }
 
 .ring-center {
@@ -841,12 +916,13 @@ button {
 }
 
 .timer-display {
-  font-size: 3.1rem;
-  font-weight: 800;
+  font-size: 3.25rem;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
-  line-height: 1.05;
+  letter-spacing: 0.02em;
+  line-height: 1.02;
   margin: 2px 0;
+  text-shadow: 0 0 22px rgba(248, 250, 252, 0.14);
 }
 
 .timer-tap-hint {
@@ -860,7 +936,7 @@ button {
   gap: 6px;
 }
 
-/* 隨機 6 點方向反應燈（緊湊單屏版） */
+/* ==================== 真實羽球場俯視圖（6 點方向燈） ==================== */
 .coach-toolbar {
   display: flex;
   gap: 8px;
@@ -880,25 +956,70 @@ button {
   font-weight: 600;
 }
 
+.court-stage {
+  background: #0b1620;
+  border: 2px solid rgba(226, 232, 240, 0.42);
+  border-radius: 14px;
+  padding: 0 8px 8px;
+  position: relative;
+  overflow: hidden;
+  /* 淡淡場地綠色底光呼應羽球地墊 */
+  background-image:
+    linear-gradient(180deg, rgba(16, 185, 129, 0.16) 0%, rgba(11, 22, 32, 0.96) 100%);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45);
+}
+
+.court-net-bar {
+  margin: 0 -8px 8px;
+  padding: 4px 0;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(248, 250, 252, 0.22) 0 6px,
+    transparent 6px 12px
+  );
+  border-bottom: 2px solid rgba(248, 250, 252, 0.72);
+}
+
+.court-net-bar span {
+  background: #070a0f;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+}
+
 .court-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 7px;
+  gap: 8px;
+  position: relative;
+  /* 中線 */
+  background-image: linear-gradient(
+    to right,
+    transparent calc(50% - 1px),
+    rgba(248, 250, 252, 0.34) calc(50% - 1px),
+    rgba(248, 250, 252, 0.34) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
 }
 
 .court-zone {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: rgba(13, 19, 29, 0.8);
+  border: 1px solid rgba(248, 250, 252, 0.28);
+  border-radius: 10px;
   padding: 10px 8px;
   text-align: center;
-  transition: all 0.14s ease;
+  transition: all 0.13s ease;
 }
 
 .court-zone span {
   display: block;
   font-weight: 800;
-  font-size: 0.95rem;
+  font-size: 0.96rem;
 }
 
 .court-zone small {
@@ -910,19 +1031,31 @@ button {
   background: var(--accent);
   color: var(--accent-dark);
   border-color: var(--accent);
-  transform: scale(1.02);
-  box-shadow: 0 0 20px rgba(163, 230, 53, 0.5);
+  transform: scale(1.03);
+  box-shadow: 0 0 24px rgba(200, 245, 62, 0.65);
 }
 
 .court-zone.lit small {
-  color: #2e4a0c;
+  color: #1f2f04;
   font-weight: 700;
+}
+
+.court-base-label {
+  margin-top: 7px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(248, 250, 252, 0.28);
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(203, 213, 225, 0.65);
 }
 
 .coach-call {
   margin-top: 8px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   background: var(--bg-elevated);
+  border: 1px solid rgba(34, 211, 238, 0.28);
   border-radius: 10px;
   text-align: center;
   font-size: 0.9rem;
@@ -930,7 +1063,7 @@ button {
   color: var(--cyan);
 }
 
-/* 內嵌式緊湊組數控制吧 */
+/* ==================== 內嵌組數控制與膠囊分段條 ==================== */
 .embedded-set-bar {
   margin-top: 12px;
   padding-top: 12px;
@@ -955,19 +1088,26 @@ button {
   font-size: 1.45rem;
   font-weight: 800;
   flex-shrink: 0;
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+
+.round-btn:active {
+  transform: scale(0.92);
 }
 
 .round-btn.accent {
-  background: rgba(163, 230, 53, 0.2);
+  background: rgba(200, 245, 62, 0.18);
   color: var(--accent);
   border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(200, 245, 62, 0.2);
 }
 
 .set-center-info {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .set-count-line {
@@ -979,11 +1119,22 @@ button {
 }
 
 .big-num {
-  font-size: 1.9rem;
-  font-weight: 800;
+  display: inline-block;
+  font-size: 2rem;
+  font-weight: 900;
   color: var(--accent);
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.big-num.pop-bump {
+  animation: popBump 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes popBump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.38); text-shadow: 0 0 16px var(--accent-glow); }
+  100% { transform: scale(1); }
 }
 
 .slash, .target-num, .unit {
@@ -992,24 +1143,27 @@ button {
   font-weight: 700;
 }
 
+/* 升級為膠囊分段進度條（Step Bars） */
 .set-dots {
   display: flex;
   justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  max-width: 190px;
 }
 
 .set-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--bg-elevated);
-  border: 2px solid var(--border);
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  border: none;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .set-dot.done {
   background: var(--accent);
-  border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
 }
 
 .smart-action-btn {
@@ -1017,7 +1171,7 @@ button {
   min-height: 48px;
 }
 
-/* 折疊抽屜卡片 */
+/* ==================== 折疊抽屜卡片 ==================== */
 .drawer-card {
   padding: 0;
   overflow: hidden;
@@ -1072,7 +1226,7 @@ button {
   background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 12px;
   padding: 8px 12px;
   font-size: 0.88rem;
   font-family: inherit;
@@ -1100,11 +1254,10 @@ button {
 }
 
 .ios-install-card {
-  background: rgba(56, 189, 248, 0.1);
-  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(34, 211, 238, 0.1);
+  border-color: rgba(34, 211, 238, 0.35);
 }
 
-/* 矮螢幕手機自適應（確保環形計時＋組數單屏可見） */
 @media (max-height: 760px) {
   .ring-timer-wrap {
     width: 184px;
@@ -1139,12 +1292,13 @@ button {
   color: var(--accent-dark);
   border-color: var(--accent);
   font-weight: 800;
+  box-shadow: 0 0 12px rgba(200, 245, 62, 0.25);
 }
 
 .video-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .video-card {
@@ -1218,9 +1372,11 @@ button {
 }
 
 .stat-box strong {
-  font-size: 1.8rem;
+  font-size: 1.9rem;
+  font-weight: 900;
   color: var(--accent);
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-box small {
@@ -1275,8 +1431,8 @@ button {
   max-width: 720px;
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
-  background: rgba(8, 14, 26, 0.95);
-  backdrop-filter: blur(14px);
+  background: rgba(7, 10, 15, 0.92);
+  backdrop-filter: blur(18px);
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1294,6 +1450,7 @@ button {
   gap: 2px;
   font-size: 0.75rem;
   font-weight: 600;
+  position: relative;
 }
 
 .nav-icon {
@@ -1305,18 +1462,29 @@ button {
   font-weight: 800;
 }
 
+.nav-btn.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 0 0 999px 999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
 /* ==================== Modal 與提示橫幅 ==================== */
 .modal {
   width: min(94vw, 520px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-card);
+  background: #141b29;
   color: var(--text);
   padding: 0;
 }
 
 .modal::backdrop {
-  background: rgba(0, 0, 0, 0.74);
+  background: rgba(0, 0, 0, 0.78);
   backdrop-filter: blur(4px);
 }
 
@@ -1369,19 +1537,20 @@ button {
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 18px);
   left: 50%;
   transform: translateX(-50%) translateY(20px);
-  background: #1e293b;
+  background: #141b29;
   color: #f8fafc;
   border: 1px solid var(--accent);
   padding: 10px 16px;
   border-radius: 999px;
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 700;
   opacity: 0;
   pointer-events: none;
   transition: all 0.25s ease;
   z-index: 50;
   max-width: 92vw;
   text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 .toast.show {
@@ -1404,7 +1573,7 @@ button {
   left: 50%;
   transform: translateX(-50%);
   width: min(94vw, 480px);
-  background: #1e293b;
+  background: #141b29;
   border: 1px solid var(--accent);
   border-radius: 14px;
   padding: 10px 14px;
@@ -1413,6 +1582,6 @@ button {
   justify-content: space-between;
   gap: 10px;
   font-size: 0.86rem;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
   z-index: 45;
 }
