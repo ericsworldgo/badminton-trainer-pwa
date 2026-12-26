@@ -11,7 +11,7 @@ import {
   getTodayKey,
   computeStreak
 } from './js/store.js';
-import { buildPlan } from './js/planner.js';
+import { buildPlan, scaleDrillForLevel, getAlternativeDrills } from './js/planner.js';
 import {
   ensureAudio,
   beep,
@@ -33,9 +33,23 @@ const COURT_ZONES = [
   { id: 'BR', label: '右後場', hint: '側身並步・正手殺／高' }
 ];
 
+const COACH_MODE_ZONES = {
+  all6: ['FL', 'FR', 'ML', 'MR', 'BL', 'BR'],
+  corners4: ['FL', 'FR', 'BL', 'BR'],
+  front2: ['FL', 'FR'],
+  back2: ['BL', 'BR']
+};
+
+const FOCUS_LABELS = {
+  balanced: '綜合',
+  footwork: '步伐',
+  swing: '揮拍'
+};
+
 // ==================== 通用工具 ====================
 function showToast(msg) {
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(showToast._t);
@@ -65,6 +79,13 @@ function parseVideoMeta(url) {
   const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/))([A-Za-z0-9_-]+)/i);
   if (ytMatch) return { platform: 'YouTube', shortcode: ytMatch[1] };
   return { platform: '連結', shortcode: '' };
+}
+
+function getVideoPlatformClass(platform = '') {
+  if (platform.startsWith('YouTube')) return 'plat-yt';
+  if (platform === 'Instagram') return 'plat-ig';
+  if (platform === 'Facebook') return 'plat-fb';
+  return '';
 }
 
 // 兩段式防誤觸確認器（3.2 秒內點第二次才執行）
@@ -98,9 +119,56 @@ function resetArmedButton(btn) {
   if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
 }
 
-// ==================== 課表進度計算 ====================
+// ==================== 課表計算、處方微調與進度 ====================
+function applyDrillAdjustment(drill) {
+  const adj = state.drillAdjustments[drill.id];
+  const baseScaledSets = drill.sets;
+  const baseScaledValue = drill.value;
+  if (!adj) {
+    return { ...drill, baseScaledSets, baseScaledValue };
+  }
+
+  const sets = Math.max(1, Math.min(12, baseScaledSets + (Number(adj.setsDelta) || 0)));
+  const minVal = drill.mode === 'timer' ? 10 : 4;
+  const maxVal = drill.mode === 'timer' ? 600 : 120;
+  const value = Math.max(minVal, Math.min(maxVal, baseScaledValue + (Number(adj.valDelta) || 0)));
+
+  const perSetSec = drill.mode === 'timer' ? value : value * 3.2;
+  const totalSec = sets * perSetSec + Math.max(0, sets - 1) * drill.rest + 25;
+  const estMin = Math.max(2, Math.round(totalSec / 60));
+
+  return {
+    ...drill,
+    baseScaledSets,
+    baseScaledValue,
+    sets,
+    value,
+    estMin,
+    prescriptionText:
+      drill.mode === 'timer'
+        ? `${sets} 組 × ${value} 秒${drill.rest > 0 ? `｜組休 ${drill.rest} 秒` : ''}`
+        : `${sets} 組 × ${value} 次${drill.rest > 0 ? `｜組休 ${drill.rest} 秒` : ''}`
+  };
+}
+
 function refreshPlan() {
-  state.plan = buildPlan(state.settings);
+  const basePlan = buildPlan(state.settings, {
+    seed: state.planSeed,
+    overrides: state.planOverrides
+  });
+
+  const existingIds = new Set(basePlan.map((d) => d.id));
+  const extraScaled = [];
+  for (const extraId of state.extraDrillIds || []) {
+    if (existingIds.has(extraId)) continue;
+    const raw = DRILLS.find((d) => d.id === extraId);
+    if (!raw) continue;
+    const scaled = scaleDrillForLevel(raw, state.settings.level, state.settings.duration);
+    extraScaled.push({ ...scaled, isExtra: true });
+    existingIds.add(extraId);
+  }
+
+  state.plan = [...basePlan, ...extraScaled].map(applyDrillAdjustment);
   if (state.activeIndex >= state.plan.length) {
     state.activeIndex = 0;
   }
@@ -136,6 +204,21 @@ function getPlanProgressMetrics() {
   };
 }
 
+function syncSummaryChips() {
+  const levelChip = document.getElementById('summaryLevelChip');
+  const durChip = document.getElementById('summaryDurationChip');
+  const venueChip = document.getElementById('summaryVenueChip');
+  const focusChip = document.getElementById('summaryFocusChip');
+
+  if (levelChip) levelChip.textContent = `${state.settings.level} 級`;
+  if (durChip) durChip.textContent = `${state.settings.duration} 分鐘`;
+  if (venueChip) {
+    venueChip.textContent =
+      state.settings.venue === 'arcade' ? '🏠 門口騎樓（狹長平地）' : '🏟️ 健身房空地';
+  }
+  if (focusChip) focusChip.textContent = FOCUS_LABELS[state.settings.focus] || '綜合';
+}
+
 function syncSegmentedControls() {
   const syncGroup = (groupId, currentVal) => {
     document.querySelectorAll(`#${groupId} .seg-btn`).forEach((btn) => {
@@ -146,6 +229,7 @@ function syncSegmentedControls() {
   syncGroup('segVenue', state.settings.venue);
   syncGroup('segFocus', state.settings.focus);
   document.getElementById('selectLevel').value = String(state.settings.level);
+  syncSummaryChips();
 }
 
 // ==================== 渲染：課表頁（Tab 1） ====================
@@ -153,6 +237,8 @@ function renderPlan() {
   const levelInfo = getLevelInfo(state.settings.level);
   const venue = state.settings.venue;
   const metrics = getPlanProgressMetrics();
+
+  syncSummaryChips();
 
   document.getElementById('levelBanner').innerHTML = `
     <div><strong>${levelInfo.name}（${levelInfo.tier}）</strong>：${levelInfo.summary}</div>
@@ -185,7 +271,10 @@ function renderPlan() {
       const doneSets = state.completedSets[drill.id] || 0;
       const isDone = doneSets >= drill.sets;
       const isCurrent = idx === state.activeIndex && !isDone;
-      const venueTip = venue === 'arcade' ? `🏠 騎樓調整：${drill.arcadeTip}` : `🏟️ 空地建議：${drill.gymTip}`;
+      const venueTip =
+        venue === 'arcade'
+          ? `🏠 騎樓場地建議：${drill.arcadeTip}`
+          : `🏟️ 空地建議：${drill.gymTip}`;
       const linkedVideos = state.videos.filter((v) => v.linkedDrillId === drill.id);
 
       return `
@@ -194,6 +283,7 @@ function renderPlan() {
             <div>
               <span class="badge ${drill.category}">${drill.categoryLabel}</span>
               ${drill.usesDirectionCoach ? '<span class="badge" style="margin-left:4px;">⚡ 支援 6 點燈</span>' : ''}
+              ${drill.isExtra ? '<span class="badge swing" style="margin-left:4px;">📚 自選加入</span>' : ''}
               <h3 class="drill-title">${idx + 1}. ${escapeHtml(drill.name)}</h3>
             </div>
             <span class="set-progress-pill">${isDone ? '✓ ' : ''}${doneSets} / ${drill.sets} 組</span>
@@ -231,9 +321,12 @@ function renderPlan() {
 
           <div class="drill-footer">
             <span class="muted small">${isDone ? '✅ 本項已達標' : doneSets > 0 ? `進行中（已完成 ${doneSets} 組）` : '點擊進入專注訓練'}</span>
-            <button class="${isDone ? 'ghost-btn' : 'primary-btn'} small-btn" type="button" data-start-drill="${idx}">
-              ${isDone ? '再次練習' : doneSets > 0 ? '繼續這項' : '開始這項'}
-            </button>
+            <div class="drill-footer-actions">
+              <button class="ghost-btn small-btn btn-swap-drill" type="button" data-swap-slot="${idx}">🔄 換動作</button>
+              <button class="${isDone ? 'ghost-btn' : 'primary-btn'} small-btn" type="button" data-start-drill="${idx}">
+                ${isDone ? '再次練習' : doneSets > 0 ? '繼續這項' : '開始這項'}
+              </button>
+            </div>
           </div>
         </article>
       `;
@@ -245,6 +338,197 @@ function renderPlan() {
       const index = Number(btn.dataset.startDrill);
       selectActiveDrill(index, true);
       switchTab('timer');
+    });
+  });
+
+  listEl.querySelectorAll('[data-swap-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const slotIdx = Number(btn.dataset.swapSlot);
+      openSwapDrillModal(slotIdx);
+    });
+  });
+}
+
+// ==================== 單項換動作 Modal ====================
+function openSwapDrillModal(slotIndex) {
+  const currentDrill = state.plan[slotIndex];
+  if (!currentDrill) return;
+
+  const modal = document.getElementById('swapDrillModal');
+  const titleEl = document.getElementById('swapModalTitle');
+  const listEl = document.getElementById('swapDrillList');
+
+  titleEl.textContent = `🔄 替換第 ${slotIndex + 1} 項：${currentDrill.name}`;
+
+  const excludeIds = state.plan.map((d) => d.id);
+  const alternatives = getAlternativeDrills(
+    currentDrill.id,
+    state.settings.level,
+    excludeIds,
+    state.settings.duration
+  );
+
+  if (!alternatives.length) {
+    listEl.innerHTML = '<p class="muted small">目前沒有其他可替換的候選動作。</p>';
+  } else {
+    listEl.innerHTML = alternatives
+      .map(
+        (alt) => `
+          <div class="swap-drill-item">
+            <div class="swap-drill-head">
+              <div>
+                <span class="badge ${alt.category}">${alt.categoryLabel}</span>
+                ${alt.isSameCategory ? '<span class="badge swing" style="margin-left:4px;">同分類推薦</span>' : ''}
+                <span class="badge" style="margin-left:4px;">${alt.minLevel}–${alt.maxLevel} 級</span>
+                <h4 class="swap-drill-title">${escapeHtml(alt.name)}</h4>
+                <p class="swap-drill-meta">${escapeHtml(alt.prescriptionText)} ・ 約 ${alt.estMin} 分</p>
+              </div>
+            </div>
+            <p class="swap-drill-meta">💡 ${escapeHtml(alt.keyPoint)}</p>
+            <div class="swap-drill-actions">
+              <button class="primary-btn small-btn" type="button" data-pick-swap="${escapeHtml(alt.id)}">替換成此動作</button>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+
+    listEl.querySelectorAll('[data-pick-swap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const newDrillId = btn.dataset.pickSwap;
+        if (currentDrill.isExtra) {
+          const extraIdx = state.extraDrillIds.indexOf(currentDrill.id);
+          if (extraIdx !== -1) state.extraDrillIds[extraIdx] = newDrillId;
+        } else {
+          state.planOverrides[slotIndex] = newDrillId;
+        }
+        saveSession();
+        refreshPlan();
+        renderPlan();
+        if (state.activeIndex === slotIndex) {
+          selectActiveDrill(slotIndex, true);
+        } else {
+          renderActiveDrill();
+        }
+        const picked = DRILLS.find((d) => d.id === newDrillId);
+        modal.close();
+        showToast(`🔄 已將第 ${slotIndex + 1} 項換為「${picked ? picked.name : newDrillId}」`);
+      });
+    });
+  }
+
+  modal.showModal();
+}
+
+// ==================== 自由動作庫 Modal & 跨頁跳練 ====================
+function jumpToDrillInTrainer(drillId, prefix = '') {
+  const raw = DRILLS.find((d) => d.id === drillId);
+  if (!raw) {
+    showToast('找不到指定的訓練動作');
+    return;
+  }
+
+  let idx = state.plan.findIndex((d) => d.id === drillId);
+  let addedExtra = false;
+  if (idx === -1) {
+    if (!state.extraDrillIds.includes(drillId)) {
+      state.extraDrillIds.push(drillId);
+      saveSession();
+    }
+    refreshPlan();
+    idx = state.plan.findIndex((d) => d.id === drillId);
+    addedExtra = true;
+  }
+
+  if (idx === -1) return;
+  selectActiveDrill(idx, true);
+  switchTab('timer');
+  showToast(
+    addedExtra
+      ? `${prefix}已暫時加入今日課表並載入「${raw.name}」`
+      : `${prefix}已切換至「${raw.name}」`
+  );
+}
+
+function renderDrillLibrary() {
+  const listEl = document.getElementById('drillLibraryList');
+  if (!listEl) return;
+
+  const q = (state.drillLibSearch || '').trim().toLowerCase();
+  const cat = state.drillLibFilter || '全部';
+
+  const filtered = DRILLS.filter((d) => {
+    if (cat !== '全部' && d.category !== cat) return false;
+    if (q) {
+      const hay = `${d.name} ${d.categoryLabel} ${d.keyPoint} ${d.steps.join(' ')} ${d.id}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<p class="muted small">找不到符合條件的動作，試著清空搜尋字詞或切換分類。</p>';
+    return;
+  }
+
+  const inPlanIds = new Set(state.plan.map((d) => d.id));
+
+  listEl.innerHTML = filtered
+    .map((d) => {
+      const scaled = applyDrillAdjustment(
+        scaleDrillForLevel(d, state.settings.level, state.settings.duration)
+      );
+      const isInPlan = inPlanIds.has(d.id);
+      return `
+        <div class="lib-drill-item">
+          <div class="lib-drill-head">
+            <div>
+              <span class="badge ${d.category}">${d.categoryLabel}</span>
+              <span class="badge" style="margin-left:4px;">${d.minLevel}–${d.maxLevel} 級</span>
+              ${d.usesDirectionCoach ? '<span class="badge" style="margin-left:4px;">⚡ 6點燈</span>' : ''}
+              ${isInPlan ? '<span class="badge swing" style="margin-left:4px;">✓ 今日課表</span>' : ''}
+              <h4 class="lib-drill-title">${escapeHtml(d.name)}</h4>
+              <p class="lib-drill-meta">${escapeHtml(scaled.prescriptionText)} ・ 約 ${scaled.estMin} 分</p>
+            </div>
+          </div>
+          <p class="lib-drill-meta">💡 ${escapeHtml(d.keyPoint)}</p>
+          <div class="lib-drill-actions">
+            ${
+              !isInPlan
+                ? `<button class="ghost-btn small-btn" type="button" data-lib-add="${escapeHtml(d.id)}">＋ 加入課表</button>`
+                : ''
+            }
+            <button class="primary-btn small-btn" type="button" data-lib-go="${escapeHtml(d.id)}">
+              ${isInPlan ? '直接去練 →' : '立即單練 →'}
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-lib-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.libAdd;
+      const raw = DRILLS.find((d) => d.id === id);
+      if (!raw) return;
+      if (!state.extraDrillIds.includes(id)) {
+        state.extraDrillIds.push(id);
+        saveSession();
+        refreshPlan();
+        renderPlan();
+        renderActiveDrill();
+      }
+      renderDrillLibrary();
+      showToast(`📚 已將「${raw.name}」加入今日課表`);
+    });
+  });
+
+  listEl.querySelectorAll('[data-lib-go]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.libGo;
+      document.getElementById('drillLibraryModal').close();
+      jumpToDrillInTrainer(id, '📚 ');
     });
   });
 }
@@ -266,6 +550,7 @@ function selectActiveDrill(index, resetTimer = true) {
   if (!state.plan.length) return;
   state.activeIndex = Math.max(0, Math.min(index, state.plan.length - 1));
   saveSession();
+  if (state.coach.running) stopCoach(false);
   stopTimer();
 
   const drill = getActiveDrill();
@@ -288,6 +573,47 @@ function switchTrainTool(mode) {
   document.getElementById('panelToolCoach').classList.toggle('active', state.trainToolMode === 'coach');
 }
 
+function adjustActiveDrillPrescription(field, delta) {
+  const drill = getActiveDrill();
+  if (!drill) return;
+
+  const curAdj = state.drillAdjustments[drill.id] || { setsDelta: 0, valDelta: 0 };
+
+  if (field === 'sets') {
+    const nextSets = Math.max(1, Math.min(12, drill.sets + delta));
+    const newSetsDelta = nextSets - (drill.baseScaledSets ?? drill.sets);
+    if (nextSets === drill.sets) return;
+    state.drillAdjustments[drill.id] = { ...curAdj, setsDelta: newSetsDelta };
+  } else if (field === 'value') {
+    const minVal = drill.mode === 'timer' ? 10 : 4;
+    const maxVal = drill.mode === 'timer' ? 600 : 120;
+    const nextVal = Math.max(minVal, Math.min(maxVal, drill.value + delta));
+    const newValDelta = nextVal - (drill.baseScaledValue ?? drill.value);
+    if (nextVal === drill.value) return;
+    state.drillAdjustments[drill.id] = { ...curAdj, valDelta: newValDelta };
+
+    // 若是計時型且目前在動作階段，即時同步計時器秒數
+    if (drill.mode === 'timer' && state.timer.phase === 'work') {
+      const diff = nextVal - drill.value;
+      if (state.timer.running && state.timer.endAt) {
+        state.timer.totalSec = Math.max(10, nextVal);
+        const nextRem = Math.max(1, state.timer.remainingSec + diff);
+        state.timer.remainingSec = nextRem;
+        state.timer.endAt = Date.now() + nextRem * 1000;
+      } else {
+        state.timer.totalSec = nextVal;
+        state.timer.remainingSec = nextVal;
+      }
+    }
+  }
+
+  triggerVibrate(20);
+  saveSession();
+  refreshPlan();
+  renderActiveDrill();
+  renderPlan();
+}
+
 function renderActiveDrill() {
   const drill = getActiveDrill();
   if (!drill) return;
@@ -303,6 +629,14 @@ function renderActiveDrill() {
   document.getElementById('trainMiniProgressBar').style.width = `${metrics.percent}%`;
   document.getElementById('activeDrillName').textContent = drill.name;
   document.getElementById('activeDrillPrescription').textContent = drill.prescriptionText;
+
+  // 同步處方微調列數值
+  const adjSetsEl = document.getElementById('adjustSetsVal');
+  const adjWorkEl = document.getElementById('adjustWorkVal');
+  const adjUnitEl = document.getElementById('adjustWorkUnit');
+  if (adjSetsEl) adjSetsEl.textContent = String(drill.sets);
+  if (adjWorkEl) adjWorkEl.textContent = String(drill.value);
+  if (adjUnitEl) adjUnitEl.textContent = drill.mode === 'timer' ? '秒' : '次';
 
   document.getElementById('coachRecommendBadge').classList.toggle('hidden', !drill.usesDirectionCoach);
 
@@ -339,7 +673,7 @@ function renderActiveDrill() {
 
   const venueTip =
     state.settings.venue === 'arcade'
-      ? `🏠 騎樓限高調整：${drill.arcadeTip}`
+      ? `🏠 騎樓場地建議：${drill.arcadeTip}`
       : `🏟️ 健身房空地建議：${drill.gymTip}`;
   document.getElementById('activeDrillVenueTip').textContent = venueTip;
 
@@ -400,6 +734,19 @@ function renderTimerUI() {
   const toggleBtn = document.getElementById('btnTimerToggle');
   const nextBtnText = state.timer.running ? '暫停' : '開始計時';
   if (toggleBtn.textContent !== nextBtnText) toggleBtn.textContent = nextBtnText;
+
+  // 同步方向燈迷你倒數條
+  const miniWrap = document.getElementById('coachMiniTimer');
+  if (miniWrap) {
+    const showMini = state.coachLinkTimer && (state.coach.running || state.timer.running);
+    miniWrap.classList.toggle('hidden', !showMini);
+    miniWrap.classList.toggle('rest-mode', !isWork);
+    const miniText = document.getElementById('coachMiniTimerText');
+    const miniFill = document.getElementById('coachMiniTimerFill');
+    const label = isWork ? formatted : `休 ${formatted}`;
+    if (miniText && miniText.textContent !== label) miniText.textContent = label;
+    if (miniFill) miniFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+  }
 }
 
 // 時間戳驅動 tick（不受背景節流影響）
@@ -488,8 +835,13 @@ function handleTimerFinished() {
   const drill = getActiveDrill();
   if (!drill) return;
 
+  const wasCoachRunning = state.coach.running;
+  if (wasCoachRunning) {
+    stopCoach(false);
+  }
+
   if (state.timer.phase === 'work') {
-    if (drill.mode === 'timer') {
+    if (drill.mode === 'timer' || wasCoachRunning) {
       incrementSet(true);
     } else {
       showToast('⏱️ 動作計時結束！');
@@ -521,6 +873,7 @@ function incrementSet(autoRest = false) {
 
   if (next >= drill.sets) {
     playPhaseCompleteSound();
+    if (state.coach.running) stopCoach(false);
     stopTimer();
     const heroCard = document.querySelector('.hero-workbench-card');
     if (heroCard) {
@@ -571,13 +924,29 @@ function handleSmartPrimaryAction() {
   }
 }
 
-// ==================== 隨機 6 點方向反應燈 ====================
+// ==================== 隨機 6 點方向反應燈（含 4 區模式與計時聯動） ====================
+function syncCoachModeUI() {
+  const allowed = COACH_MODE_ZONES[state.coachMode] || COACH_MODE_ZONES.all6;
+  document.querySelectorAll('#segCoachMode .seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.val === state.coachMode);
+  });
+  document.querySelectorAll('#courtGrid .court-zone').forEach((el) => {
+    const enabled = allowed.includes(el.dataset.zone);
+    el.classList.toggle('dimmed', !enabled);
+    if (!enabled) el.classList.remove('lit');
+  });
+}
+
 function triggerNextCoachZone() {
-  const candidates = COURT_ZONES.filter((z) => z.id !== state.coach.lastZone);
+  const allowedIds = COACH_MODE_ZONES[state.coachMode] || COACH_MODE_ZONES.all6;
+  const activePool = COURT_ZONES.filter((z) => allowedIds.includes(z.id));
+  const candidates =
+    activePool.length > 1 ? activePool.filter((z) => z.id !== state.coach.lastZone) : activePool;
   const picked = candidates[Math.floor(Math.random() * candidates.length)];
+  if (!picked) return;
   state.coach.lastZone = picked.id;
 
-  document.querySelectorAll('.court-zone').forEach((el) => {
+  document.querySelectorAll('#courtGrid .court-zone').forEach((el) => {
     el.classList.toggle('lit', el.dataset.zone === picked.id);
   });
   document.getElementById('coachCurrentCall').textContent = `⚡ ${picked.label}｜${picked.hint}`;
@@ -586,32 +955,60 @@ function triggerNextCoachZone() {
   speakZone(picked.label);
 }
 
-function toggleCoach() {
-  const btn = document.getElementById('btnCoachToggle');
-  if (state.coach.running) {
+function stopCoach(syncPauseTimer = true) {
+  if (state.coach.intervalId) {
     clearInterval(state.coach.intervalId);
     state.coach.intervalId = null;
-    state.coach.running = false;
-    btn.textContent = '啟動燈號';
-    cancelSpeech();
-    updateWakeLock();
-    document.querySelectorAll('.court-zone').forEach((el) => el.classList.remove('lit'));
-    document.getElementById('coachCurrentCall').textContent = '待機中：按「啟動燈號」開始隨機呼點';
-  } else {
-    ensureAudio();
-    const paceMs = Number(document.getElementById('selectCoachPace').value) || 2500;
-    state.coach.running = true;
-    btn.textContent = '停止燈號';
-    updateWakeLock();
-    triggerNextCoachZone();
-    state.coach.intervalId = setInterval(triggerNextCoachZone, paceMs);
   }
+  state.coach.running = false;
+  const btn = document.getElementById('btnCoachToggle');
+  if (btn) btn.textContent = '啟動燈號';
+  cancelSpeech();
+  document.querySelectorAll('#courtGrid .court-zone').forEach((el) => el.classList.remove('lit'));
+  const callEl = document.getElementById('coachCurrentCall');
+  if (callEl) callEl.textContent = '待機中：按「啟動燈號」開始隨機呼點';
+
+  if (syncPauseTimer && state.coachLinkTimer && state.timer.running) {
+    stopTimer();
+  } else {
+    updateWakeLock();
+    renderTimerUI();
+  }
+}
+
+function toggleCoach() {
+  if (state.coach.running) {
+    stopCoach(true);
+    return;
+  }
+
+  ensureAudio();
+  const paceMs = Number(document.getElementById('selectCoachPace').value) || 2500;
+  state.coach.running = true;
+  document.getElementById('btnCoachToggle').textContent = '停止燈號';
+
+  if (state.coachLinkTimer) {
+    if (state.timer.phase !== 'work' || state.timer.remainingSec <= 0) {
+      resetTimerToPhase('work');
+    }
+    if (!state.timer.running) {
+      startTimer();
+    }
+  }
+
+  updateWakeLock();
+  renderTimerUI();
+  triggerNextCoachZone();
+  state.coach.intervalId = setInterval(triggerNextCoachZone, paceMs);
 }
 
 // ==================== 影片庫管理（Tab 3） ====================
 function renderVideos() {
   const listEl = document.getElementById('videoList');
   const q = (state.videoSearch || '').trim().toLowerCase();
+
+  const totalBadge = document.getElementById('videoTotalBadge');
+  if (totalBadge) totalBadge.textContent = `共 ${state.videos.length} 支`;
 
   const filtered = state.videos.filter((v) => {
     // 分類 / 快捷篩選
@@ -646,14 +1043,16 @@ function renderVideos() {
       const canEmbedIg = v.platform === 'Instagram' && v.shortcode;
       const canEmbedYt = v.platform.startsWith('YouTube') && v.shortcode;
       const canEmbed = canEmbedIg || canEmbedYt;
+      const platClass = getVideoPlatformClass(v.platform);
+
       return `
-        <article class="video-card" data-vid-card="${escapeHtml(v.id)}">
+        <article class="video-card ${platClass}" data-vid-card="${escapeHtml(v.id)}">
           <div class="video-card-head">
             <div>
               <div class="video-meta">
                 <span class="badge">${escapeHtml(v.platform)}</span>
                 <span class="badge swing">${escapeHtml(v.category)}</span>
-                ${linkedDrill ? `<span class="badge footwork">關聯：${escapeHtml(linkedDrill.name.slice(0, 12))}...</span>` : ''}
+                ${linkedDrill ? `<span class="badge footwork">關聯：${escapeHtml(linkedDrill.name.slice(0, 12))}${linkedDrill.name.length > 12 ? '...' : ''}</span>` : ''}
               </div>
               <h3 style="margin:0 0 4px;">${escapeHtml(v.title)}</h3>
               ${v.notes ? `<p class="muted small">${escapeHtml(v.notes)}</p>` : ''}
@@ -667,6 +1066,11 @@ function renderVideos() {
                 ? `<button class="ghost-btn small-btn" type="button" data-embed-platform="${escapeHtml(v.platform)}" data-embed-code="${escapeHtml(v.shortcode)}" data-target-id="${escapeHtml(v.id)}">站內預覽</button>`
                 : ''
             }
+            ${
+              linkedDrill
+                ? `<button class="btn-jump-drill" type="button" data-jump-drill="${escapeHtml(linkedDrill.id)}">直接去練這項 →</button>`
+                : ''
+            }
             <button class="ghost-btn small-btn" type="button" data-edit-video="${escapeHtml(v.id)}">編輯標籤／筆記</button>
           </div>
           <div class="embed-slot" id="embed-${escapeHtml(v.id)}"></div>
@@ -677,6 +1081,12 @@ function renderVideos() {
 
   listEl.querySelectorAll('[data-edit-video]').forEach((btn) => {
     btn.addEventListener('click', () => openVideoModal(btn.dataset.editVideo));
+  });
+
+  listEl.querySelectorAll('[data-jump-drill]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      jumpToDrillInTrainer(btn.dataset.jumpDrill, '🎬 ');
+    });
   });
 
   listEl.querySelectorAll('[data-embed-code]').forEach((btn) => {
@@ -806,6 +1216,46 @@ function renderWeeklyChart() {
   `;
 }
 
+function renderHeatmap28() {
+  const gridEl = document.getElementById('heatmapGrid');
+  const summaryEl = document.getElementById('heatmapSummary');
+  if (!gridEl) return;
+
+  const setsByDay = new Map();
+  for (const log of state.logs) {
+    if (!log || !log.dateKey) continue;
+    setsByDay.set(log.dateKey, (setsByDay.get(log.dateKey) || 0) + (Number(log.completedSets) || 0));
+  }
+
+  const now = new Date();
+  let activeDays = 0;
+  const cellsHtml = [];
+
+  for (let i = 27; i >= 0; i -= 1) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = getTodayKey(d);
+    const sets = setsByDay.get(key) || 0;
+    if (sets > 0) activeDays += 1;
+
+    let lv = 0;
+    if (sets >= 17) lv = 3;
+    else if (sets >= 9) lv = 2;
+    else if (sets >= 1) lv = 1;
+
+    const isToday = i === 0;
+    const dayLabel = isToday ? '今' : String(d.getDate());
+    cellsHtml.push(`
+      <div class="heatmap-cell hm-lv${lv}${isToday ? ' is-today' : ''}" data-level="${lv}" role="gridcell" title="${key}：${sets} 組" aria-label="${key} 完成 ${sets} 組">
+        <span>${dayLabel}</span>
+      </div>
+    `);
+  }
+
+  gridEl.innerHTML = cellsHtml.join('');
+  if (summaryEl) summaryEl.textContent = `${activeDays} / 28 天`;
+}
+
 function renderHistory() {
   const totalSessions = state.logs.length;
   const totalMinutes = state.logs.reduce((s, l) => s + (l.minutes || 0), 0);
@@ -818,6 +1268,7 @@ function renderHistory() {
   document.getElementById('statTotalSets').textContent = totalSets;
 
   renderWeeklyChart();
+  renderHeatmap28();
 
   const listEl = document.getElementById('historyList');
   if (!state.logs.length) {
@@ -905,6 +1356,8 @@ function switchTab(tabName) {
   });
   if (tabName === 'timer') {
     renderActiveDrill();
+  } else if (tabName === 'history') {
+    renderHistory();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -937,6 +1390,8 @@ function init() {
   document.getElementById('chkSound').checked = state.settings.sound;
   document.getElementById('chkVibrate').checked = state.settings.vibrate;
   document.getElementById('chkVoice').checked = state.settings.voice;
+  document.getElementById('chkCoachLinkTimer').checked = state.coachLinkTimer;
+  syncCoachModeUI();
 
   refreshPlan();
   renderPlan();
@@ -963,6 +1418,7 @@ function init() {
 
   levelSelect.addEventListener('change', () => {
     state.settings.level = Number(levelSelect.value);
+    syncSummaryChips();
     applyNewConfig();
   });
 
@@ -1012,7 +1468,7 @@ function init() {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // 課表頁：開始／繼續訓練 & 重設進度
+  // 課表頁：開始／繼續訓練、換菜單、動作庫 & 重設進度
   document.getElementById('btnStartSession').addEventListener('click', () => {
     const metrics = getPlanProgressMetrics();
     if (metrics.percent >= 100 && metrics.totalDrills > 0) {
@@ -1028,14 +1484,79 @@ function init() {
     showToast(`已載入第 ${targetIdx + 1} 項課表！`);
   });
 
+  document.getElementById('btnShufflePlan').addEventListener('click', () => {
+    state.planSeed = (state.planSeed || 0) + 1;
+    state.planOverrides = {};
+    state.extraDrillIds = [];
+    triggerVibrate(30);
+    saveSession();
+    refreshPlan();
+    selectActiveDrill(0, true);
+    showToast(`🎲 已換新課表組合（變化 #${state.planSeed}）`);
+  });
+
+  document.getElementById('btnOpenDrillLibrary').addEventListener('click', () => {
+    renderDrillLibrary();
+    document.getElementById('drillLibraryModal').showModal();
+  });
+  document.getElementById('btnCloseDrillLib').addEventListener('click', () => {
+    document.getElementById('drillLibraryModal').close();
+  });
+  document.getElementById('btnCloseSwapModal').addEventListener('click', () => {
+    document.getElementById('swapDrillModal').close();
+  });
+
+  document.getElementById('inputDrillSearch').addEventListener('input', (e) => {
+    state.drillLibSearch = e.target.value;
+    renderDrillLibrary();
+  });
+
+  document.getElementById('drillLibFilterRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('.filter-chip');
+    if (!btn) return;
+    state.drillLibFilter = btn.dataset.cat;
+    document.querySelectorAll('#drillLibFilterRow .filter-chip').forEach((c) => {
+      c.classList.toggle('active', c === btn);
+    });
+    renderDrillLibrary();
+  });
+
   document.getElementById('btnResetSession').addEventListener('click', (e) => {
     handleTwoStepConfirm(e.currentTarget, '確認重設？', () => {
+      if (state.coach.running) stopCoach(false);
       stopTimer();
       resetSessionProgress();
       selectActiveDrill(0, true);
       renderPlan();
       showToast('已重設今日訓練組數進度');
     });
+  });
+
+  // 專注訓練頁：處方微調開關與增減按鈕
+  const toggleAdjustBtn = document.getElementById('btnToggleAdjust');
+  const adjustBar = document.getElementById('adjustBar');
+  toggleAdjustBtn.addEventListener('click', () => {
+    const isHidden = adjustBar.classList.toggle('hidden');
+    const isOpen = !isHidden;
+    toggleAdjustBtn.classList.toggle('active', isOpen);
+    toggleAdjustBtn.setAttribute('aria-expanded', String(isOpen));
+  });
+
+  document.getElementById('btnAdjustSetsMinus').addEventListener('click', () => {
+    adjustActiveDrillPrescription('sets', -1);
+  });
+  document.getElementById('btnAdjustSetsPlus').addEventListener('click', () => {
+    adjustActiveDrillPrescription('sets', 1);
+  });
+  document.getElementById('btnAdjustValMinus').addEventListener('click', () => {
+    const drill = getActiveDrill();
+    if (!drill) return;
+    adjustActiveDrillPrescription('value', drill.mode === 'timer' ? -5 : -2);
+  });
+  document.getElementById('btnAdjustValPlus').addEventListener('click', () => {
+    const drill = getActiveDrill();
+    if (!drill) return;
+    adjustActiveDrillPrescription('value', drill.mode === 'timer' ? 5 : 2);
   });
 
   // 專注訓練頁：工具視圖切換（環形計時 ↔ 6 點方向燈）
@@ -1074,12 +1595,28 @@ function init() {
     resetTimerToPhase(state.timer.phase === 'work' ? 'rest' : 'work');
   });
 
-  // 隨機 6 點方向燈
+  // 隨機 6 點方向燈：4 區模式、聯動開關、節奏與啟動
+  document.getElementById('segCoachMode').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    const mode = btn.dataset.val;
+    if (!COACH_MODE_ZONES[mode] || state.coachMode === mode) return;
+    state.coachMode = mode;
+    triggerVibrate(20);
+    syncCoachModeUI();
+  });
+
+  document.getElementById('chkCoachLinkTimer').addEventListener('change', (e) => {
+    state.coachLinkTimer = e.target.checked;
+    renderTimerUI();
+  });
+
   document.getElementById('btnCoachToggle').addEventListener('click', toggleCoach);
   document.getElementById('selectCoachPace').addEventListener('change', () => {
     if (state.coach.running) {
-      toggleCoach();
-      toggleCoach();
+      clearInterval(state.coach.intervalId);
+      const paceMs = Number(document.getElementById('selectCoachPace').value) || 2500;
+      state.coach.intervalId = setInterval(triggerNextCoachZone, paceMs);
     }
   });
 
@@ -1098,7 +1635,9 @@ function init() {
     const btn = e.target.closest('.filter-chip');
     if (!btn) return;
     state.videoFilter = btn.dataset.cat;
-    document.querySelectorAll('.filter-chip').forEach((c) => c.classList.toggle('active', c === btn));
+    document.querySelectorAll('#videoFilterRow .filter-chip').forEach((c) => {
+      c.classList.toggle('active', c === btn);
+    });
     renderVideos();
   });
 
@@ -1194,6 +1733,7 @@ function init() {
         syncSegmentedControls();
         refreshPlan();
         renderPlan();
+        selectActiveDrill(0, true);
         renderVideos();
         renderHistory();
         showToast('✅ 已成功匯入備份資料');
