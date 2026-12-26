@@ -511,11 +511,23 @@ function incrementSet(autoRest = false) {
   beep(988, 120, 0.18);
   triggerVibrate(50);
   renderActiveDrill();
+  const numEl = document.getElementById('currentSetNum');
+  if (numEl) {
+    numEl.classList.remove('pop-bump');
+    void numEl.offsetWidth;
+    numEl.classList.add('pop-bump');
+  }
   renderPlan();
 
   if (next >= drill.sets) {
     playPhaseCompleteSound();
     stopTimer();
+    const heroCard = document.querySelector('.hero-workbench-card');
+    if (heroCard) {
+      heroCard.classList.remove('celebrate-glow');
+      void heroCard.offsetWidth;
+      heroCard.classList.add('celebrate-glow');
+    }
     showToast(`🎉 已完成「${drill.name}」全部 ${drill.sets} 組！`);
   } else if (autoRest && drill.rest > 0) {
     switchTrainTool('timer');
