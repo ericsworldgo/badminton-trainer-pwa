@@ -1,9 +1,12 @@
-const CACHE_NAME = 'badminton-trainer-v5';
+const CACHE_NAME = 'badminton-trainer-v7';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './js/store.js',
+  './js/planner.js',
+  './js/feedback.js',
   './data/levels.js',
   './data/drills.js',
   './data/videos.js',
@@ -18,7 +21,6 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
   );
-  // 不強制立刻 skipWaiting，交由前端提示條讓使用者安全更新
 });
 
 self.addEventListener('activate', (event) => {
