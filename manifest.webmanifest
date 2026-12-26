@@ -1,8 +1,9 @@
 {
   "name": "羽球非球場訓練課表｜3–10級 PWA",
   "short_name": "羽球空拍訓練",
-  "description": "專為台灣羽協 3–10 級設計的騎樓與健身房空地羽球步伐、揮拍空拍課表，內建組數統計、倒數計時器、6 點隨機反應燈與訓練紀錄。",
+  "description": "專為台灣羽協 3–10 級設計的騎樓與健身房空地羽球步伐、揮拍空拍課表，內建組數統計、倒數計時器、6 點隨機反應燈、語音呼點與訓練紀錄。",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0b1220",
   "theme_color": "#0b1220",
@@ -10,10 +11,28 @@
   "lang": "zh-TW",
   "icons": [
     {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "./icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
