@@ -1,4 +1,4 @@
-const CACHE_NAME = 'badminton-trainer-v7';
+const CACHE_NAME = 'badminton-trainer-v8';
 const ASSETS = [
   './',
   './index.html',
