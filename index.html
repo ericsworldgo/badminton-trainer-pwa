@@ -39,48 +39,60 @@
     <main class="main-content">
       <!-- ==================== 分頁 1：今日課表 ==================== -->
       <section id="tab-plan" class="tab-panel active">
-        <div class="card config-card">
-          <!-- 等級選擇列 -->
-          <div class="level-select-row">
-            <label class="field level-field">
-              <span>台灣羽協分級（3–10 級）</span>
-              <select id="selectLevel"></select>
-            </label>
-          </div>
-
-          <div id="levelBanner" class="level-banner"></div>
-
-          <!-- 時間膠囊快選 -->
-          <div class="seg-Block">
-            <span class="seg-label">今日可用時間</span>
-            <div id="segDuration" class="seg-group five-cols" role="group" aria-label="今日可用時間">
-              <button class="seg-btn" data-val="15" type="button"><strong>15</strong><small>分鐘</small></button>
-              <button class="seg-btn" data-val="25" type="button"><strong>25</strong><small>分鐘</small></button>
-              <button class="seg-btn active" data-val="35" type="button"><strong>35</strong><small>分鐘</small></button>
-              <button class="seg-btn" data-val="45" type="button"><strong>45</strong><small>分鐘</small></button>
-              <button class="seg-btn" data-val="60" type="button"><strong>60</strong><small>分鐘</small></button>
+        <details id="configDrawer" class="card config-drawer">
+          <summary id="configSummaryBar" class="config-summary-bar">
+            <div class="summary-chips">
+              <span id="summaryLevelChip" class="summary-chip accent">6 級</span>
+              <span id="summaryDurationChip" class="summary-chip">35 分鐘</span>
+              <span id="summaryVenueChip" class="summary-chip">🏠 門口騎樓（狹長平地）</span>
+              <span id="summaryFocusChip" class="summary-chip">綜合</span>
             </div>
-          </div>
+            <span class="summary-toggle-hint">⚙️ 調整 <span class="drawer-chevron">▾</span></span>
+          </summary>
 
-          <!-- 場地與重心膠囊快選 -->
-          <div class="seg-row-split">
+          <div class="config-drawer-body">
+            <!-- 等級選擇列 -->
+            <div class="level-select-row">
+              <label class="field level-field">
+                <span>台灣羽協分級（3–10 級）</span>
+                <select id="selectLevel"></select>
+              </label>
+            </div>
+
+            <div id="levelBanner" class="level-banner"></div>
+
+            <!-- 時間膠囊快選 -->
             <div class="seg-Block">
-              <span class="seg-label">訓練場地</span>
-              <div id="segVenue" class="seg-group two-cols" role="group" aria-label="訓練場地">
-                <button class="seg-btn active" data-val="arcade" type="button">🏠 門口騎樓</button>
-                <button class="seg-btn" data-val="gym" type="button">🏟️ 健身房空地</button>
+              <span class="seg-label">今日可用時間</span>
+              <div id="segDuration" class="seg-group five-cols" role="group" aria-label="今日可用時間">
+                <button class="seg-btn" data-val="15" type="button"><strong>15</strong><small>分鐘</small></button>
+                <button class="seg-btn" data-val="25" type="button"><strong>25</strong><small>分鐘</small></button>
+                <button class="seg-btn active" data-val="35" type="button"><strong>35</strong><small>分鐘</small></button>
+                <button class="seg-btn" data-val="45" type="button"><strong>45</strong><small>分鐘</small></button>
+                <button class="seg-btn" data-val="60" type="button"><strong>60</strong><small>分鐘</small></button>
               </div>
             </div>
-            <div class="seg-Block">
-              <span class="seg-label">訓練重心</span>
-              <div id="segFocus" class="seg-group three-cols" role="group" aria-label="訓練重心">
-                <button class="seg-btn active" data-val="balanced" type="button">綜合</button>
-                <button class="seg-btn" data-val="footwork" type="button">步伐</button>
-                <button class="seg-btn" data-val="swing" type="button">揮拍</button>
+
+            <!-- 場地與重心膠囊快選 -->
+            <div class="seg-row-split">
+              <div class="seg-Block">
+                <span class="seg-label">訓練場地</span>
+                <div id="segVenue" class="seg-group two-cols" role="group" aria-label="訓練場地">
+                  <button class="seg-btn active" data-val="arcade" type="button">🏠 門口騎樓（狹長平地）</button>
+                  <button class="seg-btn" data-val="gym" type="button">🏟️ 健身房空地</button>
+                </div>
+              </div>
+              <div class="seg-Block">
+                <span class="seg-label">訓練重心</span>
+                <div id="segFocus" class="seg-group three-cols" role="group" aria-label="訓練重心">
+                  <button class="seg-btn active" data-val="balanced" type="button">綜合</button>
+                  <button class="seg-btn" data-val="footwork" type="button">步伐</button>
+                  <button class="seg-btn" data-val="swing" type="button">揮拍</button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- 今日總進度英雄卡片 -->
         <div class="card progress-hero-card">
@@ -103,8 +115,12 @@
           </div>
 
           <div class="progress-hero-actions">
-            <button id="btnStartSession" class="primary-btn flex-grow" type="button">▶ 開始今日課表</button>
-            <button id="btnResetSession" class="ghost-btn" type="button">重設進度</button>
+            <button id="btnStartSession" class="primary-btn full-width" type="button">▶ 開始今日課表</button>
+            <div class="progress-sub-actions">
+              <button id="btnShufflePlan" class="ghost-btn small-btn" type="button">🎲 換菜單</button>
+              <button id="btnOpenDrillLibrary" class="ghost-btn small-btn" type="button">📚 動作庫</button>
+              <button id="btnResetSession" class="ghost-btn small-btn" type="button">重設進度</button>
+            </div>
           </div>
         </div>
 
@@ -129,24 +145,49 @@
             <div id="trainMiniProgressBar" class="mini-fill" style="width: 0%"></div>
           </div>
 
-          <div class="focus-title-block">
+          <div class="focus-title-row">
             <h2 id="activeDrillName">請從「課表」選擇訓練項目</h2>
-            <p id="activeDrillPrescription" class="prescription-text"></p>
+            <div class="sensory-icon-group" aria-label="感官回饋設定">
+              <label class="sensory-icon-toggle" title="提示音">
+                <input type="checkbox" id="chkSound" checked />
+                <span class="sensory-icon-face" aria-hidden="true">🔊</span>
+                <span class="sr-only">提示音</span>
+              </label>
+              <label class="sensory-icon-toggle" title="震動">
+                <input type="checkbox" id="chkVibrate" checked />
+                <span class="sensory-icon-face" aria-hidden="true">📳</span>
+                <span class="sr-only">震動</span>
+              </label>
+              <label class="sensory-icon-toggle" title="語音呼點">
+                <input type="checkbox" id="chkVoice" checked />
+                <span class="sensory-icon-face" aria-hidden="true">🗣️</span>
+                <span class="sr-only">語音呼點</span>
+              </label>
+            </div>
           </div>
 
-          <div class="sensory-bar" aria-label="感官回饋設定">
-            <label class="sensory-chip">
-              <input type="checkbox" id="chkSound" checked />
-              <span>🔊 提示音</span>
-            </label>
-            <label class="sensory-chip">
-              <input type="checkbox" id="chkVibrate" checked />
-              <span>📳 震動</span>
-            </label>
-            <label class="sensory-chip">
-              <input type="checkbox" id="chkVoice" checked />
-              <span>🗣️ 語音呼點</span>
-            </label>
+          <div class="prescription-row">
+            <p id="activeDrillPrescription" class="prescription-text"></p>
+            <button id="btnToggleAdjust" class="chip-btn adjust-toggle-btn" type="button" aria-expanded="false">🎛️ 微調</button>
+          </div>
+
+          <div id="adjustBar" class="adjust-bar hidden" aria-label="處方微調">
+            <div class="adjust-group">
+              <span class="adjust-label">組數</span>
+              <div class="adjust-stepper">
+                <button id="btnAdjustSetsMinus" class="stepper-btn" type="button" aria-label="減少目標組數">−</button>
+                <span class="adjust-val"><strong id="adjustSetsVal">3</strong><small>組</small></span>
+                <button id="btnAdjustSetsPlus" class="stepper-btn" type="button" aria-label="增加目標組數">＋</button>
+              </div>
+            </div>
+            <div class="adjust-group">
+              <span class="adjust-label">每組</span>
+              <div class="adjust-stepper">
+                <button id="btnAdjustValMinus" class="stepper-btn" type="button" aria-label="減少每組目標">−</button>
+                <span class="adjust-val"><strong id="adjustWorkVal">45</strong><small id="adjustWorkUnit">秒</small></span>
+                <button id="btnAdjustValPlus" class="stepper-btn" type="button" aria-label="增加每組目標">＋</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -188,6 +229,13 @@
 
           <!-- 工具視圖 B：隨機 6 點方向反應燈（同屏切換免捲動） -->
           <div id="panelToolCoach" class="tool-view">
+            <div id="segCoachMode" class="seg-group four-cols coach-mode-seg" role="group" aria-label="方向燈區域模式">
+              <button class="seg-btn active" data-val="all6" type="button">全場6點</button>
+              <button class="seg-btn" data-val="corners4" type="button">四角</button>
+              <button class="seg-btn" data-val="front2" type="button">前場2點</button>
+              <button class="seg-btn" data-val="back2" type="button">後場2點</button>
+            </div>
+
             <div class="coach-toolbar">
               <select id="selectCoachPace" aria-label="指令間隔">
                 <option value="3200">3.2 秒（初階節奏）</option>
@@ -196,6 +244,19 @@
                 <option value="1600">1.6 秒（10 級極限）</option>
               </select>
               <button id="btnCoachToggle" class="primary-btn small-btn" type="button">啟動燈號</button>
+            </div>
+
+            <div class="coach-link-bar">
+              <label class="coach-link-toggle">
+                <input type="checkbox" id="chkCoachLinkTimer" checked />
+                <span>⏱️ 同步倒數計時</span>
+              </label>
+              <div id="coachMiniTimer" class="coach-mini-timer hidden" aria-live="off">
+                <span id="coachMiniTimerText" class="coach-mini-text">00:45</span>
+                <div class="coach-mini-track" aria-hidden="true">
+                  <div id="coachMiniTimerFill" class="coach-mini-fill" style="width: 100%"></div>
+                </div>
+              </div>
             </div>
 
             <div class="court-stage">
@@ -273,8 +334,8 @@
         <div class="card">
           <div class="section-row">
             <div>
-              <h2>專屬羽球訓練影片庫</h2>
-              <p class="muted small">收錄 28 支資源（你提供的 11 支 IG/FB Reels ＋ 16 組中文羽球教學 ＋ 1 支經典內旋慢動作預覽），以中文教學為主。</p>
+              <h2 class="title-with-badge">專屬羽球訓練影片庫 <span id="videoTotalBadge" class="video-total-badge"></span></h2>
+              <p class="muted small">收錄個人 IG/FB Reels 與精選中文羽球教學，支援站內預覽、筆記管理與一鍵跳練對應動作。</p>
             </div>
             <button id="btnAddVideo" class="primary-btn small-btn" type="button">＋ 新增影片</button>
           </div>
@@ -334,6 +395,26 @@
             <span id="weeklyTotalSetsLabel" class="percent-badge">0 組</span>
           </div>
           <div id="weeklyChartWrap" class="weekly-chart-wrap" aria-label="近 7 天訓練量長條圖"></div>
+        </div>
+
+        <!-- 近 28 天訓練熱點方格 -->
+        <div class="card">
+          <div class="section-row">
+            <div>
+              <h2>近 28 天訓練熱點</h2>
+              <p class="muted small">7 欄 × 4 週打卡熱度（越亮代表完成組數越高）</p>
+            </div>
+            <span id="heatmapSummary" class="percent-badge">0 天</span>
+          </div>
+          <div id="heatmapGrid" class="heatmap-grid" role="grid" aria-label="近 28 天訓練熱點方格"></div>
+          <div class="heatmap-legend" aria-hidden="true">
+            <span class="muted">少</span>
+            <span class="heatmap-cell hm-lv0"></span>
+            <span class="heatmap-cell hm-lv1"></span>
+            <span class="heatmap-cell hm-lv2"></span>
+            <span class="heatmap-cell hm-lv3"></span>
+            <span class="muted">多</span>
+          </div>
         </div>
 
         <!-- iPhone Safari 安裝引導卡（iOS 未安裝時顯示） -->
@@ -438,6 +519,40 @@
         <button id="btnCloseLevelModal" class="icon-close" type="button">✕</button>
       </div>
       <div id="levelGuideContent" class="level-guide-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal：自由動作庫 -->
+  <dialog id="drillLibraryModal" class="modal modal-tall">
+    <div class="modal-body">
+      <div class="section-row" style="margin-bottom:0;">
+        <h3>📚 自由動作庫</h3>
+        <button id="btnCloseDrillLib" class="icon-close" type="button" aria-label="關閉自由動作庫">✕</button>
+      </div>
+      <p class="muted small">瀏覽所有非球場動作，點選即可載入專注訓練或加入今日課表。</p>
+      <input id="inputDrillSearch" class="search-input" type="search" placeholder="🔍 搜尋動作名稱、關鍵字（例如：動力鏈、馬來步、啟動步）" aria-label="搜尋動作庫" />
+      <div id="drillLibFilterRow" class="filter-row" role="group" aria-label="動作分類篩選">
+        <button class="filter-chip active" data-cat="全部" type="button">全部</button>
+        <button class="filter-chip" data-cat="warmup" type="button">熱身</button>
+        <button class="filter-chip" data-cat="footwork" type="button">步伐</button>
+        <button class="filter-chip" data-cat="swing" type="button">揮拍</button>
+        <button class="filter-chip" data-cat="combo" type="button">連貫</button>
+        <button class="filter-chip" data-cat="conditioning" type="button">體能</button>
+        <button class="filter-chip" data-cat="cooldown" type="button">收操</button>
+      </div>
+      <div id="drillLibraryList" class="modal-scroll-list drill-lib-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal：單項動作替換 -->
+  <dialog id="swapDrillModal" class="modal modal-tall">
+    <div class="modal-body">
+      <div class="section-row" style="margin-bottom:0;">
+        <h3 id="swapModalTitle">🔄 替換訓練動作</h3>
+        <button id="btnCloseSwapModal" class="icon-close" type="button" aria-label="關閉替換視窗">✕</button>
+      </div>
+      <p class="muted small">從同類別候選動作中挑選一個，立即替換此欄位。</p>
+      <div id="swapDrillList" class="modal-scroll-list swap-drill-list"></div>
     </div>
   </dialog>
 
