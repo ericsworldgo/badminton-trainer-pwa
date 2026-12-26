@@ -885,3 +885,45 @@ button {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* 離線與新版更新橫幅（PWA 強化） */
+.offline-banner {
+  background: rgba(251, 146, 60, 0.16);
+  border-bottom: 1px solid rgba(251, 146, 60, 0.35);
+  color: #fed7aa;
+  text-align: center;
+  font-size: 0.8rem;
+  padding: 7px 12px;
+}
+
+.update-banner {
+  position: fixed;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(94vw, 480px);
+  background: #1e293b;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.86rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  z-index: 45;
+}
+
+.toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 手機單手友善最小觸控區 */
+.primary-btn,
+.ghost-btn,
+.mode-tab {
+  min-height: 44px;
+}
